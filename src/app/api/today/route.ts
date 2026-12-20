@@ -6,7 +6,8 @@ import { kstDate } from "@/lib/time";
 import { SENSITIVITY_OFFSET, type UserProfile } from "@/lib/types";
 import { DEFAULT_LOCATION, isInKorea, latLonToGrid } from "@/lib/weather/grid";
 import { getTodayWeather, getYesterdayWeather } from "@/lib/weather/service";
-import { compareBriefing, summarizeWindow } from "@/lib/weather/summary";
+import { buildNarrative } from "@/lib/weather/narrative";
+import { summarizeWindow } from "@/lib/weather/summary";
 
 const err = (body: TodayError, status: number) => NextResponse.json(body, { status });
 
@@ -100,9 +101,10 @@ export async function GET(req: NextRequest) {
   const body: TodayResponse = {
     date: today,
     location: { lat, lon, nx, ny, usedDefault },
-    briefing: compareBriefing(
+    narrative: buildNarrative(
       windows.map((w) => w.today),
       windows.map((w) => w.yesterday),
+      today,
     ),
     windows,
     recommendation,

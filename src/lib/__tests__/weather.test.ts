@@ -4,7 +4,7 @@ import { feelsLike } from "@/lib/weather/feelsLike";
 import { latLonToGrid } from "@/lib/weather/grid";
 import { asosItemsToHourly, latestBase, parseAmount, vilageItemsToHourly, type VilageItem } from "@/lib/weather/kma";
 import { nearestStation } from "@/lib/weather/stations";
-import { compareBriefing, summarizeWindow } from "@/lib/weather/summary";
+import { summarizeWindow } from "@/lib/weather/summary";
 import type { HourlyWeather } from "@/lib/types";
 
 describe("격자 변환", () => {
@@ -75,18 +75,12 @@ const hour = (tmp: number, wsd = 1, extra: Partial<HourlyWeather[string]> = {}) 
   tmp, wsd, pty: 0, pop: 0, pcp: 0, sno: 0, reh: 50, sky: 1, ...extra,
 });
 
-describe("비교 브리핑", () => {
-  it("어제보다 체감 -N°C, 바람 강함", () => {
-    const today: HourlyWeather = { "07": hour(0, 8), "08": hour(1, 8) };
-    const yest: HourlyWeather = { "07": hour(3, 2), "08": hour(4, 2) };
-    const t = summarizeWindow(today, "07:30-08:30");
-    const y = summarizeWindow(yest, "07:30-08:30");
-    const b = compareBriefing([t], [y]);
-    expect(b.feelsDiff).toBeLessThan(-3);
-    expect(b.text).toMatch(/^어제보다 체감 -\d+°C, 바람 강함$/);
+describe("시간대 요약", () => {
+  it("시간대에 걸친 정시만 평균, 바람은 최대", () => {
+    const s = summarizeWindow({ "07": hour(0, 8), "08": hour(2, 6), "09": hour(10, 1) }, "07:30-08:30")!;
+    expect(s.temp).toBe(1);
+    expect(s.wind).toBe(8);
+    expect(s.feels).toBeLessThan(s.temp);
   });
-  it("어제 데이터가 없으면 그렇게 말한다", () => {
-    const t = summarizeWindow({ "18": hour(10) }, "18:00-18:30");
-    expect(compareBriefing([t], [null]).text).toContain("어제 데이터 없음");
-  });
+  it("데이터가 없으면 null", () => expect(summarizeWindow({}, "18:00-18:30")).toBeNull());
 });

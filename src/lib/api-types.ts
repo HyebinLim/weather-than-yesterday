@@ -1,5 +1,6 @@
 import type { OutfitRecommendation } from "@/lib/recommend/engine";
 import type { ColdSensitivity } from "@/lib/types";
+import type { Narrative } from "@/lib/weather/narrative";
 import type { WindowSummary } from "@/lib/weather/summary";
 
 export interface WindowCompare {
@@ -13,7 +14,7 @@ export interface WindowCompare {
 export interface TodayResponse {
   date: string;
   location: { lat: number; lon: number; nx: number; ny: number; usedDefault: boolean };
-  briefing: { text: string; feelsDiff: number | null; windDiff: number | null };
+  narrative: Narrative | null;
   windows: WindowCompare[];
   recommendation: OutfitRecommendation | null;
   pendingFeedback: { date: string; effectiveTemp: number; outfit: string } | null;
