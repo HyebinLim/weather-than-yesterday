@@ -73,5 +73,26 @@ describe("추천 엔진", () => {
     expect(r.top?.id).toBe("top_tee");
   });
 
+  it("이동 방식: 걸으면 더 춥게, 차면 덜 춥게, 더운 날 걸으면 더 덥게", () => {
+    expect(recommendOutfit([win(10)], profile({ commute_mode: "walk" }))!.effectiveTemp).toBe(9);
+    expect(recommendOutfit([win(10)], profile({ commute_mode: "car" }))!.effectiveTemp).toBe(12);
+    expect(recommendOutfit([win(10)], profile({ commute_mode: "transit" }))!.effectiveTemp).toBe(10);
+    expect(recommendOutfit([win(28)], profile({ commute_mode: "walk" }))!.effectiveTemp).toBe(29);
+    expect(recommendOutfit([win(28)], profile({ commute_mode: "car" }))!.effectiveTemp).toBe(28);
+  });
+
+  it("내 옷장: 등록한 슬롯은 그 안에서만, 비운 슬롯은 전체에서", () => {
+    const r = recommendOutfit([win(-5)], profile({ owned_items: ["top_hoodie", "shoes_sneakers"] }))!;
+    expect(r.top?.id).toBe("top_hoodie");
+    expect(r.shoes?.id).toBe("shoes_sneakers");
+    expect(r.bottom?.id).toBe("bottom_wool_slacks");
+  });
+
+  it("비 오는데 방수 신발이 없으면 안내한다", () => {
+    const r = recommendOutfit([win(12, { pty: 1, pop: 80 })], profile({ owned_items: ["shoes_loafer"] }))!;
+    expect(r.shoes?.id).toBe("shoes_loafer");
+    expect(r.notes.join(" ")).toContain("방수 신발이 옷장에 없어요");
+  });
+
   it("데이터가 없으면 null", () => expect(recommendOutfit([null, null], profile())).toBeNull());
 });

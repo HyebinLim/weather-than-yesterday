@@ -6,7 +6,7 @@ import type { TodayError, TodayResponse } from "@/lib/api-types";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Feedback } from "@/lib/types";
 import { BriefingCard } from "./BriefingCard";
-import { FeedbackCard } from "./FeedbackCard";
+import { FeedbackCard, type Worn } from "./FeedbackCard";
 import { OutfitCard } from "./OutfitCard";
 
 type Coords = { lat: number; lon: number } | null;
@@ -69,15 +69,23 @@ export function Home() {
     await reload();
   }
 
-  async function sendFeedback(date: string, fb: Feedback) {
-    const { error } = await supabaseBrowser().rpc("submit_outfit_feedback", { p_date: date, p_feedback: fb });
+  async function sendFeedback(date: string, fb: Feedback, worn: Worn) {
+    const before = data?.profile.temp_offset ?? 0;
+    // 추천대로 입었으면 예전 방식 그대로 호출 (마이그레이션 0003 전에도 동작)
+    const args = worn ? { p_date: date, p_feedback: fb, p_worn_outer: worn } : { p_date: date, p_feedback: fb };
+    const { data: after, error } = await supabaseBrowser().rpc("submit_outfit_feedback", args);
     if (error) return flash("저장하지 못했어요.");
+    const delta = typeof after === "number" ? after - before : 0;
     flash(
-      fb === "ok"
-        ? "좋아요! 지금 기준을 유지할게요"
-        : fb === "cold"
-          ? "다음부터 1°C 더 따뜻하게 입혀 드릴게요"
-          : "다음부터 1°C 더 가볍게 입혀 드릴게요",
+      delta < 0
+        ? "다음부터 1°C 더 따뜻하게 입혀 드릴게요"
+        : delta > 0
+          ? "다음부터 1°C 더 가볍게 입혀 드릴게요"
+          : fb === "ok"
+            ? "좋아요! 지금 기준을 유지할게요"
+            : worn
+              ? "입은 옷을 생각하면 자연스러운 결과라 기준은 그대로 둘게요"
+              : "보정값이 이미 끝까지 와 있어요. 설정에서 성향을 바꿔 보세요",
     );
     await reload();
   }
@@ -110,7 +118,12 @@ export function Home() {
 
       {data && (
         <>
-          {data.pendingFeedback && <FeedbackCard pending={data.pendingFeedback} onSubmit={sendFeedback} />}
+          {data.pendingFeedback && <FeedbackCard
+              key={data.pendingFeedback.date}
+              pending={data.pendingFeedback}
+              ownedOuters={data.profile.owned_outers}
+              onSubmit={sendFeedback}
+            />}
           <BriefingCard data={data} />
           {data.recommendation ? (
             <OutfitCard rec={data.recommendation} profile={data.profile} onExclude={excludeItem} />

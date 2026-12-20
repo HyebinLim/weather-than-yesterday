@@ -4,9 +4,11 @@
  * 1) 외출 시간대별 체감온도 + (추위 성향 보정 + 학습 보정 temp_offset) = 개인 체감온도
  * 2) 더 추운 시간대를 기준으로 슬롯(아우터/상의/하의/신발)마다 후보를 점수화
  * 3) 소거법: 보유하지 않은 아우터, '나 이거 없어'로 제외한 아이템은 후보에서 제거
+ * 3-1) 내 옷장: 상의·하의·신발도 가진 것이 등록된 슬롯은 그 안에서만 고른다
+ * 3-2) 이동 방식: 걸으면 더 춥게(더울 땐 더 덥게), 차로 다니면 덜 춥게 본다
  * 4) 예외 규칙: 비/눈 → 방수 신발·어두운 하의, 강풍 → 방풍 아우터, 기온차 8°C↑ → 레이어링
  */
-import type { ColdSensitivity, OuterId, Style } from "@/lib/types";
+import type { ColdSensitivity, CommuteMode, OuterId, Style } from "@/lib/types";
 import { SENSITIVITY_OFFSET } from "@/lib/types";
 import { round1 } from "@/lib/weather/feelsLike";
 import { isRainy, isSnowy, WIND_STRONG, type WindowSummary } from "@/lib/weather/summary";
@@ -18,6 +20,8 @@ export interface EngineProfile {
   owned_outers: OuterId[];
   temp_offset: number;
   excluded_items: string[];
+  commute_mode?: CommuteMode;
+  owned_items?: string[];
 }
 
 export interface RecItem {
@@ -88,6 +92,13 @@ const toRec = (it: CatalogItem, reason?: string, name = it.name): RecItem => ({
   reason,
 });
 
+/** 이동 방식에 따른 노출 보정 (°C, 개인 체감에 더함) */
+export function commuteOffset(mode: CommuteMode | undefined, feels: number): number {
+  if (mode === "walk") return feels < 20 ? -1 : feels >= 25 ? 1 : 0;
+  if (mode === "car") return feels < 20 ? 2 : 0;
+  return 0;
+}
+
 export function recommendOutfit(
   windows: (WindowSummary | null)[],
   profile: EngineProfile,
@@ -96,7 +107,10 @@ export function recommendOutfit(
   if (ws.length === 0) return null;
 
   const personalOffset = SENSITIVITY_OFFSET[profile.cold_sensitivity] + profile.temp_offset;
-  const personal = ws.map((w) => w.feels + personalOffset);
+  const personal = ws.map((w) => {
+    const base = w.feels + personalOffset;
+    return base + commuteOffset(profile.commute_mode, base);
+  });
   const cold = round1(Math.min(...personal));
   const warm = round1(Math.max(...personal));
   const gap = round1(warm - cold);
@@ -109,6 +123,12 @@ export function recommendOutfit(
   const maxPop = Math.max(...ws.map((w) => w.pop));
 
   const excluded = new Set(profile.excluded_items);
+  const owned = new Set(profile.owned_items ?? []);
+  /** 그 슬롯에 등록한 옷이 있으면 그 안에서만, 없으면 전체에서 */
+  const mine = (list: CatalogItem[]) => {
+    const o = list.filter((i) => owned.has(i.id));
+    return o.length ? o : list;
+  };
   const styles = profile.styles;
   const notes: string[] = [];
 
@@ -139,11 +159,11 @@ export function recommendOutfit(
 
   // ── 상의 (레이어링이면 따뜻한 시간대 쪽으로 가볍게) ─────────
   const topTemp = layering ? (cold + warm) / 2 : cold;
-  const topItem = pickBest(TOPS, { temp: topTemp, styles, excluded });
+  const topItem = pickBest(mine(TOPS), { temp: topTemp, styles, excluded });
   const top = topItem ? toRec(topItem, layering ? "겉옷을 벗어도 괜찮은 두께" : undefined) : null;
 
   // ── 하의 (비/눈 → 어두운 색 우선) ──────────────────────────
-  const bottomItem = pickBest(BOTTOMS, { temp: cold, styles, excluded });
+  const bottomItem = pickBest(mine(BOTTOMS), { temp: cold, styles, excluded });
   const bottom = bottomItem
     ? wet
       ? toRec(bottomItem, "젖어도 티 덜 나는 어두운 색", `어두운 색 ${bottomItem.name}`)
@@ -151,7 +171,7 @@ export function recommendOutfit(
     : null;
 
   // ── 신발 (비/눈 → 방수 신발 우선) ──────────────────────────
-  const shoesItem = pickBest(SHOES, {
+  const shoesItem = pickBest(mine(SHOES), {
     temp: cold,
     styles,
     excluded,
@@ -192,6 +212,9 @@ export function recommendOutfit(
   else if (rain) notes.push("비 예보 — 방수 신발과 어두운 하의를 우선했어요.");
   if (windy) notes.push("바람이 강해요 — 방풍 아우터를 우선했어요.");
   if (layering) notes.push(`출퇴근 체감 차이 ${Math.round(gap)}°C — 입고 벗기 쉬운 레이어링을 추천해요.`);
+  if (wet && shoesItem && !shoesItem.waterproof) notes.push("방수 신발이 옷장에 없어요 — 젖어도 괜찮은 신발로 신으세요.");
+  if (profile.commute_mode === "walk" && cold < 20) notes.push("걸어서 다니시니 1°C 더 춥게 보고 골랐어요.");
+  if (profile.commute_mode === "car" && cold < 20) notes.push("차로 다니시니 조금 가볍게 골랐어요.");
   if (profile.owned_outers.length === 0 && cold < NO_OUTER_ABOVE)
     notes.push("보유 아우터를 등록하면 가진 옷 안에서만 골라 드려요.");
 

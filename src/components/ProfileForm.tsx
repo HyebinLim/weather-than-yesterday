@@ -1,10 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ITEM_INDEX, OUTER_LABELS } from "@/lib/recommend/catalog";
+import { BOTTOMS, ITEM_INDEX, OUTER_LABELS, SHOES, TOPS } from "@/lib/recommend/catalog";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { parseWindow } from "@/lib/time";
-import type { ColdSensitivity, OuterId, Style, UserProfile } from "@/lib/types";
+import type { ColdSensitivity, CommuteMode, OuterId, Style, UserProfile } from "@/lib/types";
+import { PushToggle } from "./PushToggle";
 
 const SENSITIVITY: { id: ColdSensitivity; label: string; sub: string; emoji: string }[] = [
   { id: "cold", label: "추위 많이 탐", sub: "-2°C 보정", emoji: "🥶" },
@@ -15,6 +16,16 @@ const STYLES: { id: Style; label: string; emoji: string }[] = [
   { id: "office", label: "출근·오피스", emoji: "💼" },
   { id: "casual", label: "캐주얼", emoji: "👟" },
   { id: "sporty", label: "스포티", emoji: "🏃" },
+];
+const COMMUTES: { id: CommuteMode; label: string; emoji: string }[] = [
+  { id: "walk", label: "주로 걸어서", emoji: "🚶" },
+  { id: "transit", label: "대중교통", emoji: "🚇" },
+  { id: "car", label: "자차", emoji: "🚗" },
+];
+const WARDROBE = [
+  { title: "상의", items: TOPS },
+  { title: "하의", items: BOTTOMS },
+  { title: "신발", items: SHOES },
 ];
 const OUTER_IDS = Object.keys(OUTER_LABELS) as OuterId[];
 
@@ -35,6 +46,8 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
   const [sensitivity, setSensitivity] = useState<ColdSensitivity>("normal");
   const [styles, setStyles] = useState<Style[]>([]);
   const [outers, setOuters] = useState<OuterId[]>([]);
+  const [commute, setCommute] = useState<CommuteMode>("transit");
+  const [ownedItems, setOwnedItems] = useState<string[]>([]);
   const [morning, setMorning] = useState<[string, string]>(splitWindow(DEFAULT_MORNING));
   const [evening, setEvening] = useState<[string, string]>(splitWindow(DEFAULT_EVENING));
   const [showTime, setShowTime] = useState(false);
@@ -56,6 +69,8 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         setSensitivity(p.cold_sensitivity);
         setStyles(p.styles ?? []);
         setOuters(p.owned_outers ?? []);
+        setCommute(p.commute_mode ?? "transit");
+        setOwnedItems(p.owned_items ?? []);
         setMorning(splitWindow(p.morning_window ?? DEFAULT_MORNING));
         setEvening(splitWindow(p.evening_window ?? DEFAULT_EVENING));
         setTempOffset(p.temp_offset ?? 0);
@@ -84,6 +99,8 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       cold_sensitivity: sensitivity,
       styles,
       owned_outers: outers,
+      commute_mode: commute,
+      ...(mode === "edit" ? { owned_items: ownedItems } : {}),
       morning_window: mw,
       evening_window: ew,
       ...(mode === "onboarding" ? { onboarded_at: new Date().toISOString() } : {}),
@@ -155,7 +172,28 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         </div>
       </Section>
 
-      <Section n={4} title="주 외출 시간대">
+      <Section n={4} title="출퇴근은 주로">
+        <div className="grid grid-cols-3 gap-2">
+          {COMMUTES.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setCommute(c.id)}
+              aria-pressed={commute === c.id}
+              className={`rounded-2xl border-2 px-2 py-2.5 text-center text-sm font-semibold transition ${
+                commute === c.id
+                  ? "border-blue-600 bg-blue-50 dark:bg-blue-500/15"
+                  : "border-transparent bg-slate-100 dark:bg-slate-800"
+              }`}
+            >
+              <div className="text-xl">{c.emoji}</div>
+              <div className="mt-0.5">{c.label}</div>
+            </button>
+          ))}
+        </div>
+      </Section>
+
+      <Section n={5} title="주 외출 시간대">
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-2xl bg-slate-100 dark:bg-slate-800 px-3 py-2">
             <div className="text-xs text-slate-500 dark:text-slate-400">🌅 출근(오전)</div>
@@ -183,7 +221,32 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       </Section>
 
       {mode === "edit" && (
-        <Section n={5} title="학습된 개인화">
+        <Section n={6} title="내 옷장" hint="고르면 가진 것 안에서만 추천해요 · 비워 두면 전체에서">
+          <div className="space-y-3">
+            {WARDROBE.map((g) => (
+              <div key={g.title}>
+                <div className="mb-1.5 text-xs text-slate-500 dark:text-slate-400">{g.title}</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {g.items.map((it) => (
+                    <Chip key={it.id} small active={ownedItems.includes(it.id)} onClick={() => setOwnedItems(toggle(ownedItems, it.id))}>
+                      {it.emoji} {it.name}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {mode === "edit" && (
+        <Section n={7} title="알림">
+          <PushToggle />
+        </Section>
+      )}
+
+      {mode === "edit" && (
+        <Section n={8} title="학습된 개인화">
           <div className="flex items-center justify-between text-sm">
             <span>
               피드백 보정값{" "}
@@ -244,9 +307,9 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
 function Section({ n, title, hint, children }: { n: number; title: string; hint?: string; children: React.ReactNode }) {
   return (
     <section className="rounded-3xl bg-white dark:bg-slate-900 p-4 shadow-sm">
-      <h2 className="mb-3 flex items-baseline gap-2 font-semibold">
-        <span className="grid size-5 place-items-center rounded-full bg-blue-600 text-[11px] text-white">{n}</span>
-        {title}
+      <h2 className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-semibold">
+        <span className="grid size-5 shrink-0 place-items-center self-center rounded-full bg-blue-600 text-[11px] text-white">{n}</span>
+        <span className="whitespace-nowrap">{title}</span>
         {hint && <span className="text-xs font-normal text-slate-400">{hint}</span>}
       </h2>
       {children}
@@ -254,13 +317,23 @@ function Section({ n, title, hint, children }: { n: number; title: string; hint?
   );
 }
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function Chip({
+  active,
+  onClick,
+  small,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  small?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+      className={`rounded-full ${small ? "px-3 py-1.5" : "px-4 py-2"} text-sm font-medium transition ${
         active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
       }`}
     >

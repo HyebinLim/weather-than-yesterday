@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { TodayError, TodayResponse, WindowCompare } from "@/lib/api-types";
 import { outfitOneLiner, recommendOutfit } from "@/lib/recommend/engine";
 import { supabaseServer } from "@/lib/supabase/server";
-import { kstDate, kstParts } from "@/lib/time";
+import { kstDate, kstParts, parseWindow } from "@/lib/time";
 import { SENSITIVITY_OFFSET, type UserProfile } from "@/lib/types";
 import { DEFAULT_LOCATION, isInKorea, latLonToGrid } from "@/lib/weather/grid";
 import { getTodayWeather, getYesterdayWeather } from "@/lib/weather/service";
@@ -77,6 +77,9 @@ export async function GET(req: NextRequest) {
     profile,
   );
 
+  const kp = kstParts(now);
+  const eveningOver = kp.hour * 60 + kp.minute >= parseWindow(profile.evening_window).end;
+
   // 오늘 추천을 로그로 남김 (내일 아침 피드백 대상). 피드백 컬럼은 건드리지 않는다.
   if (recommendation) {
     await supabase.from("outfit_feedback_logs").upsert(
@@ -86,16 +89,20 @@ export async function GET(req: NextRequest) {
         effective_temp: recommendation.effectiveTemp,
         recommended_outfit: recommendation,
       },
-      { onConflict: "user_id,date" },
+      // 퇴근 뒤엔 아침에 본 추천을 덮어쓰지 않는다 (피드백 대상이 바뀌지 않게)
+      { onConflict: "user_id,date", ignoreDuplicates: eveningOver },
     );
   }
 
-  const { data: yLog } = await supabase
+  // 피드백 대상: 퇴근 시간대가 끝났으면 오늘 것, 아니면 어제 것 (답하지 않은 것만)
+  const { data: logs } = await supabase
     .from("outfit_feedback_logs")
     .select("date, effective_temp, recommended_outfit, feedback")
     .eq("user_id", user.id)
-    .eq("date", yesterdayDate)
-    .maybeSingle();
+    .in("date", [today, yesterdayDate]);
+  const todayLog = logs?.find((l) => l.date === today && !l.feedback);
+  const yLog = logs?.find((l) => l.date === yesterdayDate && !l.feedback);
+  const fbLog = (eveningOver && todayLog) || yLog || null;
 
   const { nx, ny } = latLonToGrid(lat, lon);
   const body: TodayResponse = {
@@ -105,15 +112,26 @@ export async function GET(req: NextRequest) {
       windows.map((w) => w.today),
       windows.map((w) => w.yesterday),
       today,
-      { hourly: todayW.hourly, nowHour: kstParts(now).hour },
+      { hourly: todayW.hourly, nowHour: kp.hour },
     ),
     windows,
     recommendation,
-    pendingFeedback:
-      yLog && !yLog.feedback
-        ? { date: yLog.date, effectiveTemp: yLog.effective_temp, outfit: outfitOneLiner(yLog.recommended_outfit) }
-        : null,
-    profile: { cold_sensitivity: profile.cold_sensitivity, temp_offset: profile.temp_offset },
+    pendingFeedback: fbLog
+      ? {
+          date: fbLog.date,
+          when: fbLog.date === today ? "today" : "yesterday",
+          effectiveTemp: fbLog.effective_temp,
+          outfit: outfitOneLiner(fbLog.recommended_outfit),
+          recOuter: fbLog.recommended_outfit?.outer
+            ? { id: fbLog.recommended_outfit.outer.id, name: fbLog.recommended_outfit.outer.name }
+            : null,
+        }
+      : null,
+    profile: {
+      cold_sensitivity: profile.cold_sensitivity,
+      temp_offset: profile.temp_offset,
+      owned_outers: profile.owned_outers ?? [],
+    },
     sources: { today: todayW.source, yesterday: yesterdayW?.source ?? null },
   };
   return NextResponse.json(body, { headers: { "Cache-Control": "private, no-store" } });

@@ -9,6 +9,7 @@ export type OuterId =
   | "short_padding"
   | "long_padding";
 export type Feedback = "ok" | "cold" | "hot";
+export type CommuteMode = "walk" | "transit" | "car";
 
 export interface UserProfile {
   id: string;
@@ -19,6 +20,9 @@ export interface UserProfile {
   evening_window: string;
   temp_offset: number;
   excluded_items: string[];
+  commute_mode: CommuteMode;
+  /** 내 옷장: 상의·하의·신발 id. 슬롯에 하나라도 있으면 그 안에서만 추천 */
+  owned_items: string[];
   lat: number | null;
   lon: number | null;
   onboarded_at: string | null;
