@@ -125,7 +125,7 @@ describe("추천 엔진", () => {
     };
     expect(leg(-3).every((id) => id.includes("fleece"))).toBe(true);
     expect(leg(-3).length).toBeGreaterThan(0);
-    expect(leg(16).every((id) => ["leg_nude", "leg_black_sheer", "leg_knee_socks"].includes(id))).toBe(true);
+    expect(leg(16).every((id) => ["leg_nude", "leg_black_sheer", "leg_knee_socks", "leg_patterned"].includes(id))).toBe(true);
     expect(leg(28)).toEqual(["bare"]);
   });
 

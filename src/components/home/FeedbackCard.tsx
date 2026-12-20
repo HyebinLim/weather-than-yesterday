@@ -23,21 +23,96 @@ const OPTIONAL: WornSlot[] = ["outer", "bottom", "legwear"];
 /** 바꿔 입은 슬롯만: { outer: "fleece", top: "top_hoodie" } — 비어 있으면 추천대로 입은 것 */
 export type Worn = Partial<Record<WornSlot, string>>;
 
-function choicesFor(slot: WornSlot, catalog: Catalog, ownedOuters: OuterId[], stats: ItemStats, skirtOk: boolean): string[] {
-  const byFamiliar = (list: CatalogItem[]) =>
-    list.map((i) => i.id).sort((a, b) => (stats[b]?.n ?? 0) - (stats[a]?.n ?? 0));
-  const outers = catalog.of("outer").map((o) => o.id);
-  const list =
-    slot === "outer"
-      ? ownedOuters.length
-        ? ownedOuters.filter((id) => outers.includes(id))
-        : outers
-      : slot === "top"
-        ? byFamiliar([...catalog.of("top"), ...(skirtOk ? catalog.of("onepiece") : [])])
-        : slot === "bottom"
-          ? byFamiliar(catalog.of("bottom").filter((b) => skirtOk || !b.needsLegwear))
-          : byFamiliar(catalog.of(slot));
-  return OPTIONAL.includes(slot) ? [...list, "none"] : list;
+/** 고를 수 있는 옷: main 은 바로 보이고, more 는 '더 보기'로 (등록 안 한 아우터, 평소 안 입는 치마·원피스) */
+function choicesFor(
+  slot: WornSlot,
+  catalog: Catalog,
+  ownedOuters: OuterId[],
+  stats: ItemStats,
+  skirtOk: boolean,
+): { main: string[]; more: string[] } {
+  const ids = (list: CatalogItem[]) =>
+    list
+      .map((i, k) => ({ id: i.id, k }))
+      .sort((a, b) => (stats[b.id]?.n ?? 0) - (stats[a.id]?.n ?? 0) || a.k - b.k)
+      .map((x) => x.id);
+  let main: CatalogItem[];
+  let more: CatalogItem[] = [];
+  if (slot === "outer") {
+    const all = catalog.of("outer");
+    const owned = all.filter((o) => ownedOuters.includes(o.id));
+    main = owned.length ? owned : all;
+    more = owned.length ? all.filter((o) => !ownedOuters.includes(o.id)) : [];
+  } else if (slot === "top") {
+    main = [...catalog.of("top"), ...(skirtOk ? catalog.of("onepiece") : [])];
+    more = skirtOk ? [] : catalog.of("onepiece");
+  } else if (slot === "bottom") {
+    const all = catalog.of("bottom");
+    main = all.filter((b) => skirtOk || !b.needsLegwear);
+    more = skirtOk ? [] : all.filter((b) => b.needsLegwear);
+  } else {
+    main = catalog.of(slot);
+  }
+  return { main: [...ids(main), ...(OPTIONAL.includes(slot) ? ["none"] : [])], more: ids(more) };
+}
+
+/** 한 슬롯의 선택지: 검색 + 더 보기 */
+function SlotPicker({
+  choices,
+  current,
+  nameOf,
+  onPick,
+}: {
+  choices: { main: string[]; more: string[] };
+  current: string | null;
+  nameOf: (id: string) => string;
+  onPick: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [showMore, setShowMore] = useState(false);
+  const q = query.trim().replace(/\s/g, "");
+  const match = (id: string) => !q || nameOf(id).replace(/\s/g, "").includes(q);
+  const list = q ? [...choices.main, ...choices.more].filter(match) : showMore ? [...choices.main, ...choices.more] : choices.main;
+  const total = choices.main.length + choices.more.length;
+
+  return (
+    <div className="px-3 pb-3">
+      {total > 10 && (
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="찾기 (예: 니트, 스타킹)"
+          className="mb-2 w-full rounded-xl border border-amber-100 bg-white px-3 py-2 text-sm outline-none focus:border-amber-400 dark:border-slate-700 dark:bg-slate-800"
+        />
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {list.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={current === id}
+            onClick={() => onPick(id)}
+            className={`rounded-full px-3 py-1.5 transition ${
+              current === id ? "bg-amber-500 text-white" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            }`}
+          >
+            {nameOf(id)}
+          </button>
+        ))}
+        {list.length === 0 && <span className="py-1.5 text-xs text-slate-400">찾는 옷이 없어요. 가장 비슷한 걸 골라 주세요</span>}
+        {!q && !showMore && choices.more.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowMore(true)}
+            className="rounded-full border border-dashed border-amber-300 px-3 py-1.5 text-amber-700 dark:border-amber-500/40 dark:text-amber-300"
+          >
+            + 더 보기 {choices.more.length}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function FeedbackCard({
@@ -118,26 +193,15 @@ export function FeedbackCard({
                   <span className="text-xs text-slate-400">{open === slot ? "▴" : "바꾸기 ▾"}</span>
                 </button>
                 {open === slot && (
-                  <div className="flex flex-wrap gap-1.5 px-3 pb-3">
-                    {choicesFor(slot, catalog, ownedOuters, itemStats, skirtOk).map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        aria-pressed={cur === id}
-                        onClick={() => {
-                          setWorn({ ...worn, [slot]: id });
-                          setOpen(null);
-                        }}
-                        className={`rounded-full px-3 py-1.5 transition ${
-                          cur === id
-                            ? "bg-amber-500 text-white"
-                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        }`}
-                      >
-                        {nameOf(id)}
-                      </button>
-                    ))}
-                  </div>
+                  <SlotPicker
+                    choices={choicesFor(slot, catalog, ownedOuters, itemStats, skirtOk)}
+                    current={cur}
+                    nameOf={nameOf}
+                    onPick={(id) => {
+                      setWorn({ ...worn, [slot]: id });
+                      setOpen(null);
+                    }}
+                  />
                 )}
               </div>
             );

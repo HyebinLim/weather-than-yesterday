@@ -61,6 +61,9 @@ on conflict (id) do update set
 alter table public.user_profiles
   add column if not exists skirt_ok boolean not null default false;
 
+-- 0001의 '아우터 7종만 허용' 제약을 없앤다: 이제 아우터 목록은 clothing_items 가 기준 (블레이저·무스탕 등 새 아우터 저장 가능)
+alter table public.user_profiles drop constraint if exists user_profiles_owned_outers_check;
+
 -- 아우터 따뜻한 정도: 카탈로그의 min_temp 가 낮을수록 따뜻함 (새로 추가한 아우터도 자동으로 비교됨)
 drop function if exists public.outer_warmth(text);
 create function public.outer_warmth(p_id text)
@@ -81,11 +84,20 @@ const fb = fs
     "    'shoes',  v_rec -> 'shoes'  ->> 'id'));",
     "    'shoes',  v_rec -> 'shoes'  ->> 'id',\n    'legwear', v_rec -> 'legwear' ->> 'id'));",
   );
-if (!fb.includes("'legwear'")) throw new Error("feedback function patch failed");
+const fb2 = fb.replace(
+  "         item_stats  = v_stats\n",
+  "         item_stats  = v_stats,\n" +
+    "         -- 등록 안 한 아우터를 실제로 입었다면 '갖고 있는 아우터'에 더한다 (아무것도 등록 안 했으면 그대로 = 전체에서 추천)\n" +
+    "         owned_outers = case\n" +
+    "           when v_worn_outer <> 'none' and cardinality(owned_outers) > 0 and not (v_worn_outer = any(owned_outers))\n" +
+    "             and exists (select 1 from public.clothing_items where id = v_worn_outer and slot = 'outer')\n" +
+    "           then owned_outers || v_worn_outer else owned_outers end\n",
+);
+if (!fb.includes("'legwear'") || fb2 === fb) throw new Error("feedback function patch failed");
 
 fs.writeFileSync(
   new URL("../supabase/migrations/0006_clothing_catalog.sql", import.meta.url),
-  sql + "\n-- 피드백: 추천된 스타킹도 '입은 옷'으로 기록\n" + fb + "grant execute on function public.submit_outfit_feedback(date, text, text, jsonb) to authenticated;\n",
+  sql + "\n-- 피드백: 추천된 스타킹도 '입은 옷'으로 기록, 입은 아우터는 '갖고 있는 아우터'에 추가\n" + fb2 + "grant execute on function public.submit_outfit_feedback(date, text, text, jsonb) to authenticated;\n",
 );
 console.log(`wrote 0006_clothing_catalog.sql (${rows.length} items)`);
 
