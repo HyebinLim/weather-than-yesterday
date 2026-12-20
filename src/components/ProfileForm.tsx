@@ -122,12 +122,14 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
               onClick={() => setSensitivity(s.id)}
               aria-pressed={sensitivity === s.id}
               className={`rounded-2xl border-2 px-2 py-3 text-center transition ${
-                sensitivity === s.id ? "border-blue-600 bg-blue-50" : "border-transparent bg-slate-100"
+                sensitivity === s.id
+                  ? "border-blue-600 bg-blue-50 dark:bg-blue-500/15"
+                  : "border-transparent bg-slate-100 dark:bg-slate-800"
               }`}
             >
               <div className="text-2xl">{s.emoji}</div>
               <div className="mt-1 text-sm font-semibold">{s.label}</div>
-              <div className="text-xs text-slate-500">{s.sub}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{s.sub}</div>
             </button>
           ))}
         </div>
@@ -155,21 +157,21 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
 
       <Section n={4} title="주 외출 시간대">
         <div className="grid grid-cols-2 gap-2 text-sm">
-          <div className="rounded-2xl bg-slate-100 px-3 py-2">
-            <div className="text-xs text-slate-500">🌅 출근(오전)</div>
+          <div className="rounded-2xl bg-slate-100 dark:bg-slate-800 px-3 py-2">
+            <div className="text-xs text-slate-500 dark:text-slate-400">🌅 출근(오전)</div>
             <div className="font-semibold tabular-nums">
               {morning[0]} ~ {morning[1]}
             </div>
           </div>
-          <div className="rounded-2xl bg-slate-100 px-3 py-2">
-            <div className="text-xs text-slate-500">🌆 퇴근(오후)</div>
+          <div className="rounded-2xl bg-slate-100 dark:bg-slate-800 px-3 py-2">
+            <div className="text-xs text-slate-500 dark:text-slate-400">🌆 퇴근(오후)</div>
             <div className="font-semibold tabular-nums">
               {evening[0]} ~ {evening[1]}
             </div>
           </div>
         </div>
         {!showTime ? (
-          <button type="button" onClick={() => setShowTime(true)} className="mt-2 text-sm font-medium text-blue-600">
+          <button type="button" onClick={() => setShowTime(true)} className="mt-2 text-sm font-medium text-blue-600 dark:text-blue-400">
             시간 직접 설정하기
           </button>
         ) : (
@@ -191,12 +193,12 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
               </b>
             </span>
             {tempOffset !== 0 && (
-              <button type="button" onClick={resetOffset} className="text-blue-600">
+              <button type="button" onClick={resetOffset} className="text-blue-600 dark:text-blue-400">
                 초기화
               </button>
             )}
           </div>
-          <div className="mt-3 text-sm text-slate-500">&lsquo;나 이거 없어&rsquo;로 뺀 아이템</div>
+          <div className="mt-3 text-sm text-slate-500 dark:text-slate-400">&lsquo;나 이거 없어&rsquo;로 뺀 아이템</div>
           {excluded.length === 0 ? (
             <p className="mt-1 text-sm text-slate-400">아직 없어요</p>
           ) : (
@@ -206,7 +208,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
                   key={id}
                   type="button"
                   onClick={() => restore(id)}
-                  className="rounded-full bg-slate-100 px-3 py-1.5 text-sm"
+                  className="rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-sm"
                   title="다시 추천받기"
                 >
                   {ITEM_INDEX[id]?.name ?? id} <span className="text-slate-400">↺</span>
@@ -217,7 +219,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         </Section>
       )}
 
-      {error && <p className="text-sm text-rose-600">{error}</p>}
+      {error && <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 
       <div className="sticky bottom-4 pt-2">
         <button
@@ -241,7 +243,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
 
 function Section({ n, title, hint, children }: { n: number; title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-3xl bg-white p-4 shadow-sm">
+    <section className="rounded-3xl bg-white dark:bg-slate-900 p-4 shadow-sm">
       <h2 className="mb-3 flex items-baseline gap-2 font-semibold">
         <span className="grid size-5 place-items-center rounded-full bg-blue-600 text-[11px] text-white">{n}</span>
         {title}
@@ -259,7 +261,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       onClick={onClick}
       aria-pressed={active}
       className={`rounded-full px-4 py-2 text-sm font-medium transition ${
-        active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700"
+        active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
       }`}
     >
       {children}
@@ -278,19 +280,19 @@ function TimeRange({
 }) {
   return (
     <label className="flex items-center gap-2 text-sm">
-      <span className="w-10 text-slate-500">{label}</span>
+      <span className="w-10 text-slate-500 dark:text-slate-400">{label}</span>
       <input
         type="time"
         value={value[0]}
         onChange={(e) => onChange([e.target.value, value[1]])}
-        className="flex-1 rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+        className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:[color-scheme:dark]"
       />
       <span>~</span>
       <input
         type="time"
         value={value[1]}
         onChange={(e) => onChange([value[0], e.target.value])}
-        className="flex-1 rounded-xl border border-slate-200 px-3 py-2 tabular-nums"
+        className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:[color-scheme:dark]"
       />
     </label>
   );

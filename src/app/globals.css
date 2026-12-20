@@ -11,7 +11,7 @@
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
 }
 
 html,
@@ -21,6 +21,47 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+@media (prefers-color-scheme: dark) {
+  html,
+  body {
+    background: #0b1120;
+    color: #e2e8f0;
+  }
+}
+
 body {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ── 날씨 카드 장식 애니메이션 ───────────────────────────── */
+@keyframes wty-fall {
+  to { transform: translateY(460px); }
+}
+@keyframes wty-snowfall {
+  0% { transform: translate(0, 0); }
+  50% { transform: translate(10px, 230px); }
+  100% { transform: translate(-6px, 460px); }
+}
+@keyframes wty-drift {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-18px); }
+}
+@keyframes wty-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.95; }
+}
+@keyframes wty-glow {
+  0%, 100% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+.wty-rain { animation: wty-fall linear infinite; }
+.wty-snow { animation: wty-snowfall linear infinite; }
+.wty-drift { animation: wty-drift 9s ease-in-out infinite; }
+.wty-drift-slow { animation: wty-drift 14s ease-in-out infinite reverse; }
+.wty-twinkle { animation: wty-twinkle 2.6s ease-in-out infinite; }
+.wty-sun { animation: wty-glow 6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wty-rain, .wty-snow, .wty-drift, .wty-drift-slow, .wty-twinkle, .wty-sun { animation: none; }
+  .wty-rain, .wty-snow { display: none; }
 }

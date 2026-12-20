@@ -14,7 +14,7 @@ describe("문장 브리핑", () => {
     expect(n.body).toContain("-5°C에서 2°C 사이예요");
     expect(n.body).toContain("체감 -9°C");
     expect(n.body).toContain("한결 낫지만, 단단히 껴입고 나가세요");
-    expect(n.facts).toBe("기온 -5~2° · 체감 -5~1° · 바람 약함 · 강수 없음");
+    expect(n.facts).toBe("기온 -5° ~ 2° · 체감 -5° ~ 1° · 바람 약함 · 강수 없음");
     expect(n.tone).toBe("freezing");
   });
 

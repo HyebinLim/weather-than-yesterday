@@ -65,28 +65,28 @@ export function LoginForm({ initialError }: { initialError?: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-3xl bg-white p-5 shadow-sm">
+    <form onSubmit={submit} className="space-y-3 rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-sm">
       <button
         type="button"
         onClick={signInWithGoogle}
         disabled={busy}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-3 font-semibold text-slate-700 transition active:scale-[.98] disabled:opacity-50"
+        className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-3 font-semibold text-slate-700 dark:text-slate-200 transition active:scale-[.98] disabled:opacity-50"
       >
         <GoogleLogo />
         Google로 계속하기
       </button>
       <div className="flex items-center gap-3 py-1 text-xs text-slate-400">
-        <span className="h-px flex-1 bg-slate-200" />
+        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
         또는 이메일로
-        <span className="h-px flex-1 bg-slate-200" />
+        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
       </div>
-      <div className="mb-2 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-medium">
+      <div className="mb-2 grid grid-cols-2 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-sm font-medium">
         {(["login", "signup"] as const).map((m) => (
           <button
             key={m}
             type="button"
             onClick={() => setMode(m)}
-            className={`rounded-lg py-2 transition ${mode === m ? "bg-white shadow-sm" : "text-slate-500"}`}
+            className={`rounded-lg py-2 transition ${mode === m ? "bg-white shadow-sm dark:bg-slate-700" : "text-slate-500 dark:text-slate-400"}`}
           >
             {m === "login" ? "로그인" : "회원가입"}
           </button>
@@ -99,7 +99,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
         placeholder="이메일"
         value={email}
         onChange={(e) => setEmail(e.target.value)}
-        className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500"
+        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
       />
       <input
         type="password"
@@ -109,10 +109,10 @@ export function LoginForm({ initialError }: { initialError?: string }) {
         placeholder="비밀번호 (6자 이상)"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-blue-500"
+        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
       />
       {message && (
-        <p className={`text-sm ${message.kind === "error" ? "text-rose-600" : "text-blue-700"}`}>{message.text}</p>
+        <p className={`text-sm ${message.kind ==="error" ? "text-rose-600 dark:text-rose-400" : "text-blue-700 dark:text-blue-300"}`}>{message.text}</p>
       )}
       <button
         disabled={busy}

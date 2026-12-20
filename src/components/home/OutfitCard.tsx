@@ -27,12 +27,12 @@ export function OutfitCard({
     .join(" · ");
 
   return (
-    <section className="rounded-3xl bg-white p-5 shadow-sm">
+    <section className="rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-sm">
       <div className="flex items-start justify-between">
         <div>
           <h2 className="text-lg font-bold">오늘의 추천 코디</h2>
-          <p className="text-xs text-slate-500">
-            내 기준 체감 <b className="tabular-nums text-slate-700">{Math.round(rec.effectiveTemp)}°C</b>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            내 기준 체감 <b className="tabular-nums text-slate-700 dark:text-slate-200">{Math.round(rec.effectiveTemp)}°C</b>
             {offsetText && ` (${offsetText})`}
           </p>
         </div>
@@ -44,14 +44,14 @@ export function OutfitCard({
         </div>
       </div>
 
-      <ul className="mt-4 divide-y divide-slate-100">
+      <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
         {SLOTS.map(({ key, label }) => {
           const item = rec[key];
           if (!item) {
             if (key !== "outer") return null;
             return (
               <li key={key} className="flex items-center gap-3 py-3 text-sm text-slate-400">
-                <span className="grid size-11 place-items-center rounded-2xl bg-slate-50 text-xl">✨</span>
+                <span className="grid size-11 place-items-center rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xl">✨</span>
                 <div>
                   <div className="text-xs">{label}</div>
                   <div>{rec.effectiveTemp >= 23 ? "필요 없어요" : "추천할 아우터가 없어요"}</div>
@@ -64,16 +64,16 @@ export function OutfitCard({
       </ul>
 
       {rec.extras.length > 0 && (
-        <div className="mt-3 rounded-2xl bg-slate-50 p-3">
-          <div className="mb-2 text-xs font-semibold text-slate-500">챙길 것</div>
+        <div className="mt-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
+          <div className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">챙길 것</div>
           <div className="flex flex-wrap gap-2">
             {rec.extras.map((e) => (
-              <span key={e.id} className="inline-flex items-center gap-1 rounded-full bg-white py-1.5 pl-3 pr-1.5 text-sm shadow-sm">
+              <span key={e.id} className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-900 py-1.5 pl-3 pr-1.5 text-sm shadow-sm">
                 {e.emoji} {e.name}
                 {e.reason && <span className="text-xs text-slate-400">· {e.reason}</span>}
                 <button
                   onClick={() => onExclude(e.id, e.name)}
-                  className="ml-0.5 grid size-5 place-items-center rounded-full text-xs text-slate-400 hover:bg-slate-100"
+                  className="ml-0.5 grid size-5 place-items-center rounded-full text-xs text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
                   aria-label={`${e.name} 없음`}
                   title="나 이거 없어"
                 >
@@ -86,7 +86,7 @@ export function OutfitCard({
       )}
 
       {rec.notes.length > 0 && (
-        <ul className="mt-3 space-y-1 text-xs text-slate-500">
+        <ul className="mt-3 space-y-1 text-xs text-slate-500 dark:text-slate-400">
           {rec.notes.map((n) => (
             <li key={n}>• {n}</li>
           ))}
@@ -100,15 +100,15 @@ function ItemRow({ label, item, onExclude }: { label: string; item: RecItem; onE
   const [confirm, setConfirm] = useState(false);
   return (
     <li className="flex items-center gap-3 py-3">
-      <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-50 text-xl">{item.emoji}</span>
+      <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-xl">{item.emoji}</span>
       <div className="min-w-0 flex-1">
         <div className="text-xs text-slate-400">{label}</div>
         <div className="font-semibold">{item.name}</div>
-        {item.reason && <div className="text-xs leading-snug text-blue-600">{item.reason}</div>}
+        {item.reason && <div className="text-xs leading-snug text-blue-600 dark:text-blue-400">{item.reason}</div>}
       </div>
       {confirm ? (
         <div className="flex shrink-0 gap-1">
-          <button onClick={() => setConfirm(false)} className="rounded-full px-2.5 py-1.5 text-xs text-slate-500">
+          <button onClick={() => setConfirm(false)} className="rounded-full px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400">
             취소
           </button>
           <button
@@ -121,7 +121,7 @@ function ItemRow({ label, item, onExclude }: { label: string; item: RecItem; onE
       ) : (
         <button
           onClick={() => setConfirm(true)}
-          className="shrink-0 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-500 active:scale-95"
+          className="shrink-0 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 active:scale-95"
         >
           나 이거 없어
         </button>
@@ -131,5 +131,5 @@ function ItemRow({ label, item, onExclude }: { label: string; item: RecItem; onE
 }
 
 function Badge({ children }: { children: React.ReactNode }) {
-  return <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-1 text-[11px] font-medium">{children}</span>;
+  return <span className="whitespace-nowrap rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-medium">{children}</span>;
 }

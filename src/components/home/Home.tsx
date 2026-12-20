@@ -87,18 +87,18 @@ export function Home() {
       <header className="flex items-center justify-between pt-1">
         <div>
           <h1 className="text-lg font-bold tracking-tight">Weather than Yesterday</h1>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {data ? formatDate(data.date) : "\u00a0"}
             {data?.location.usedDefault && " · 위치 권한이 없어 서울 기준"}
           </p>
         </div>
-        <Link href="/settings" className="grid size-10 place-items-center rounded-full bg-white shadow-sm" aria-label="설정">
+        <Link href="/settings" className="grid size-10 place-items-center rounded-full bg-white dark:bg-slate-900 shadow-sm" aria-label="설정">
           ⚙️
         </Link>
       </header>
 
       {error && (
-        <div className="rounded-3xl bg-rose-50 p-4 text-sm text-rose-700">
+        <div className="rounded-3xl bg-rose-50 dark:bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">
           {error}
           <button onClick={reload} className="ml-2 font-semibold underline">
             다시 시도
@@ -115,7 +115,7 @@ export function Home() {
           {data.recommendation ? (
             <OutfitCard rec={data.recommendation} profile={data.profile} onExclude={excludeItem} />
           ) : (
-            <div className="rounded-3xl bg-white p-5 text-sm text-slate-500 shadow-sm">
+            <div className="rounded-3xl bg-white dark:bg-slate-900 p-5 text-sm text-slate-500 dark:text-slate-400 shadow-sm">
               외출 시간대의 예보가 아직 없어요. 설정에서 시간대를 확인해 주세요.
             </div>
           )}
@@ -152,8 +152,8 @@ function formatDate(ymd: string) {
 function Skeleton() {
   return (
     <div className="space-y-4" aria-busy>
-      <div className="h-44 animate-pulse rounded-3xl bg-white" />
-      <div className="h-80 animate-pulse rounded-3xl bg-white" />
+      <div className="h-44 animate-pulse rounded-3xl bg-white dark:bg-slate-900" />
+      <div className="h-80 animate-pulse rounded-3xl bg-white dark:bg-slate-900" />
     </div>
   );
 }

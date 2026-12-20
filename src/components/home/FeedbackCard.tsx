@@ -19,10 +19,10 @@ export function FeedbackCard({
   const [sending, setSending] = useState<Feedback | null>(null);
 
   return (
-    <section className="rounded-3xl bg-gradient-to-br from-amber-50 to-orange-50 p-4 ring-1 ring-amber-100">
+    <section className="rounded-3xl bg-gradient-to-br from-amber-50 dark:from-amber-500/10 to-orange-50 dark:to-orange-500/10 p-4 ring-1 ring-amber-100 dark:ring-amber-500/20">
       <h2 className="font-semibold">어제 추천 어땠나요?</h2>
       {pending.outfit && (
-        <p className="mt-0.5 truncate text-xs text-slate-500">
+        <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
           {pending.outfit} · 기준 체감 {Math.round(pending.effectiveTemp)}°C
         </p>
       )}
@@ -35,7 +35,7 @@ export function FeedbackCard({
               setSending(o.id);
               await onSubmit(pending.date, o.id);
             }}
-            className={`rounded-2xl bg-white py-2.5 text-sm font-medium shadow-sm transition active:scale-95 disabled:opacity-60 ${
+            className={`rounded-2xl bg-white dark:bg-slate-900 py-2.5 text-sm font-medium shadow-sm transition active:scale-95 disabled:opacity-60 ${
               sending === o.id ? "ring-2 ring-amber-400" : ""
             }`}
           >

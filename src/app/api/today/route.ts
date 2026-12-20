@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { TodayError, TodayResponse, WindowCompare } from "@/lib/api-types";
 import { outfitOneLiner, recommendOutfit } from "@/lib/recommend/engine";
 import { supabaseServer } from "@/lib/supabase/server";
-import { kstDate } from "@/lib/time";
+import { kstDate, kstParts } from "@/lib/time";
 import { SENSITIVITY_OFFSET, type UserProfile } from "@/lib/types";
 import { DEFAULT_LOCATION, isInKorea, latLonToGrid } from "@/lib/weather/grid";
 import { getTodayWeather, getYesterdayWeather } from "@/lib/weather/service";
@@ -105,6 +105,7 @@ export async function GET(req: NextRequest) {
       windows.map((w) => w.today),
       windows.map((w) => w.yesterday),
       today,
+      { hourly: todayW.hourly, nowHour: kstParts(now).hour },
     ),
     windows,
     recommendation,
