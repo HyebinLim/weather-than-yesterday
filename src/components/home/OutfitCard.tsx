@@ -1,0 +1,135 @@
+"use client";
+import { useState } from "react";
+import type { TodayResponse } from "@/lib/api-types";
+import type { OutfitRecommendation, RecItem } from "@/lib/recommend/engine";
+
+const SLOTS: { key: "outer" | "top" | "bottom" | "shoes"; label: string }[] = [
+  { key: "outer", label: "아우터" },
+  { key: "top", label: "상의" },
+  { key: "bottom", label: "하의" },
+  { key: "shoes", label: "신발" },
+];
+
+export function OutfitCard({
+  rec,
+  profile,
+  onExclude,
+}: {
+  rec: OutfitRecommendation;
+  profile: TodayResponse["profile"];
+  onExclude: (id: string, name: string) => void;
+}) {
+  const offsetText = [
+    profile.cold_sensitivity === "cold" ? "추위 -2" : profile.cold_sensitivity === "hot" ? "더위 +2" : null,
+    profile.temp_offset !== 0 ? `학습 ${profile.temp_offset > 0 ? "+" : ""}${profile.temp_offset}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <section className="rounded-3xl bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between">
+        <div>
+          <h2 className="text-lg font-bold">오늘의 추천 코디</h2>
+          <p className="text-xs text-slate-500">
+            내 기준 체감 <b className="tabular-nums text-slate-700">{Math.round(rec.effectiveTemp)}°C</b>
+            {offsetText && ` (${offsetText})`}
+          </p>
+        </div>
+        <div className="flex gap-1">
+          {rec.flags.rain && <Badge>☔ 비</Badge>}
+          {rec.flags.snow && <Badge>❄️ 눈</Badge>}
+          {rec.flags.windy && <Badge>💨 바람</Badge>}
+          {rec.layering && <Badge>🧅 레이어링</Badge>}
+        </div>
+      </div>
+
+      <ul className="mt-4 divide-y divide-slate-100">
+        {SLOTS.map(({ key, label }) => {
+          const item = rec[key];
+          if (!item) {
+            if (key !== "outer") return null;
+            return (
+              <li key={key} className="flex items-center gap-3 py-3 text-sm text-slate-400">
+                <span className="grid size-11 place-items-center rounded-2xl bg-slate-50 text-xl">✨</span>
+                <div>
+                  <div className="text-xs">{label}</div>
+                  <div>{rec.effectiveTemp >= 23 ? "필요 없어요" : "추천할 아우터가 없어요"}</div>
+                </div>
+              </li>
+            );
+          }
+          return <ItemRow key={key} label={label} item={item} onExclude={onExclude} />;
+        })}
+      </ul>
+
+      {rec.extras.length > 0 && (
+        <div className="mt-3 rounded-2xl bg-slate-50 p-3">
+          <div className="mb-2 text-xs font-semibold text-slate-500">챙길 것</div>
+          <div className="flex flex-wrap gap-2">
+            {rec.extras.map((e) => (
+              <span key={e.id} className="inline-flex items-center gap-1 rounded-full bg-white py-1.5 pl-3 pr-1.5 text-sm shadow-sm">
+                {e.emoji} {e.name}
+                {e.reason && <span className="text-xs text-slate-400">· {e.reason}</span>}
+                <button
+                  onClick={() => onExclude(e.id, e.name)}
+                  className="ml-0.5 grid size-5 place-items-center rounded-full text-xs text-slate-400 hover:bg-slate-100"
+                  aria-label={`${e.name} 없음`}
+                  title="나 이거 없어"
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {rec.notes.length > 0 && (
+        <ul className="mt-3 space-y-1 text-xs text-slate-500">
+          {rec.notes.map((n) => (
+            <li key={n}>• {n}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ItemRow({ label, item, onExclude }: { label: string; item: RecItem; onExclude: (id: string, name: string) => void }) {
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <li className="flex items-center gap-3 py-3">
+      <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-50 text-xl">{item.emoji}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs text-slate-400">{label}</div>
+        <div className="font-semibold">{item.name}</div>
+        {item.reason && <div className="text-xs leading-snug text-blue-600">{item.reason}</div>}
+      </div>
+      {confirm ? (
+        <div className="flex shrink-0 gap-1">
+          <button onClick={() => setConfirm(false)} className="rounded-full px-2.5 py-1.5 text-xs text-slate-500">
+            취소
+          </button>
+          <button
+            onClick={() => onExclude(item.id, item.name)}
+            className="rounded-full bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white"
+          >
+            빼기
+          </button>
+        </div>
+      ) : (
+        <button
+          onClick={() => setConfirm(true)}
+          className="shrink-0 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-500 active:scale-95"
+        >
+          나 이거 없어
+        </button>
+      )}
+    </li>
+  );
+}
+
+function Badge({ children }: { children: React.ReactNode }) {
+  return <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-1 text-[11px] font-medium">{children}</span>;
+}

@@ -1,0 +1,159 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import type { TodayError, TodayResponse } from "@/lib/api-types";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import type { Feedback } from "@/lib/types";
+import { BriefingCard } from "./BriefingCard";
+import { FeedbackCard } from "./FeedbackCard";
+import { OutfitCard } from "./OutfitCard";
+
+type Coords = { lat: number; lon: number } | null;
+
+function getCoords(): Promise<Coords> {
+  return new Promise((resolve) => {
+    if (!("geolocation" in navigator)) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
+      () => resolve(null), // 거부/실패 → 프로필 저장 위치 또는 서울
+      { timeout: 6000, maximumAge: 30 * 60 * 1000, enableHighAccuracy: false },
+    );
+  });
+}
+
+export function Home() {
+  const router = useRouter();
+  const [data, setData] = useState<TodayResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [coords, setCoords] = useState<Coords | undefined>(undefined);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (c: Coords) => {
+      const qs = c ? `?lat=${c.lat}&lon=${c.lon}` : "";
+      const res = await fetch(`/api/today${qs}`, { cache: "no-store" });
+      if (res.status === 401) return router.replace("/login");
+      if (res.status === 409) return router.replace("/onboarding");
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as Partial<TodayError>;
+        setError(body.message ?? "날씨를 불러오지 못했어요.");
+        return;
+      }
+      setError(null);
+      setData(await res.json());
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    getCoords().then((c) => {
+      setCoords(c);
+      load(c);
+    });
+  }, [load]);
+
+  const reload = () => load(coords ?? null);
+
+  function flash(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2500);
+  }
+
+  async function excludeItem(itemId: string, name: string) {
+    // 낙관적 업데이트: 화면에서 먼저 빼고, 서버에 반영 후 재추천
+    setData((d) => (d ? { ...d, recommendation: hideItem(d.recommendation, itemId) } : d));
+    const { error } = await supabaseBrowser().rpc("exclude_item", { p_item_id: itemId });
+    if (error) flash("저장하지 못했어요. 다시 시도해 주세요.");
+    else flash(`'${name}'은(는) 앞으로 추천하지 않을게요`);
+    await reload();
+  }
+
+  async function sendFeedback(date: string, fb: Feedback) {
+    const { error } = await supabaseBrowser().rpc("submit_outfit_feedback", { p_date: date, p_feedback: fb });
+    if (error) return flash("저장하지 못했어요.");
+    flash(
+      fb === "ok"
+        ? "좋아요! 지금 기준을 유지할게요"
+        : fb === "cold"
+          ? "다음부터 1°C 더 따뜻하게 입혀 드릴게요"
+          : "다음부터 1°C 더 가볍게 입혀 드릴게요",
+    );
+    await reload();
+  }
+
+  return (
+    <main className="space-y-4">
+      <header className="flex items-center justify-between pt-1">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight">Weather than Yesterday</h1>
+          <p className="text-xs text-slate-500">
+            {data ? formatDate(data.date) : "\u00a0"}
+            {data?.location.usedDefault && " · 위치 권한이 없어 서울 기준"}
+          </p>
+        </div>
+        <Link href="/settings" className="grid size-10 place-items-center rounded-full bg-white shadow-sm" aria-label="설정">
+          ⚙️
+        </Link>
+      </header>
+
+      {error && (
+        <div className="rounded-3xl bg-rose-50 p-4 text-sm text-rose-700">
+          {error}
+          <button onClick={reload} className="ml-2 font-semibold underline">
+            다시 시도
+          </button>
+        </div>
+      )}
+
+      {!data && !error && <Skeleton />}
+
+      {data && (
+        <>
+          {data.pendingFeedback && <FeedbackCard pending={data.pendingFeedback} onSubmit={sendFeedback} />}
+          <BriefingCard data={data} />
+          {data.recommendation ? (
+            <OutfitCard rec={data.recommendation} profile={data.profile} onExclude={excludeItem} />
+          ) : (
+            <div className="rounded-3xl bg-white p-5 text-sm text-slate-500 shadow-sm">
+              외출 시간대의 예보가 아직 없어요. 설정에서 시간대를 확인해 주세요.
+            </div>
+          )}
+        </>
+      )}
+
+      {toast && (
+        <div className="fixed inset-x-0 bottom-6 z-50 mx-auto w-fit max-w-[90vw] rounded-full bg-slate-900/90 px-4 py-2.5 text-sm text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+    </main>
+  );
+}
+
+function hideItem(rec: TodayResponse["recommendation"], id: string): TodayResponse["recommendation"] {
+  if (!rec) return rec;
+  const drop = <T extends { id: string } | null>(x: T) => (x && x.id === id ? null : x);
+  return {
+    ...rec,
+    outer: drop(rec.outer),
+    top: drop(rec.top),
+    bottom: drop(rec.bottom),
+    shoes: drop(rec.shoes),
+    extras: rec.extras.filter((e) => e.id !== id),
+  };
+}
+
+function formatDate(ymd: string) {
+  const d = new Date(`${ymd}T00:00:00+09:00`);
+  return new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Seoul" }).format(d);
+}
+
+function Skeleton() {
+  return (
+    <div className="space-y-4" aria-busy>
+      <div className="h-44 animate-pulse rounded-3xl bg-white" />
+      <div className="h-80 animate-pulse rounded-3xl bg-white" />
+    </div>
+  );
+}

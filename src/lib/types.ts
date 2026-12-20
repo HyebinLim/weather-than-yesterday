@@ -1,0 +1,46 @@
+export type ColdSensitivity = "cold" | "normal" | "hot";
+export type Style = "office" | "casual" | "sporty";
+export type OuterId =
+  | "cardigan"
+  | "jacket_trench"
+  | "fleece"
+  | "light_padding"
+  | "wool_coat"
+  | "short_padding"
+  | "long_padding";
+export type Feedback = "ok" | "cold" | "hot";
+
+export interface UserProfile {
+  id: string;
+  cold_sensitivity: ColdSensitivity;
+  styles: Style[];
+  owned_outers: OuterId[];
+  morning_window: string; // "HH:MM-HH:MM"
+  evening_window: string;
+  temp_offset: number;
+  excluded_items: string[];
+  lat: number | null;
+  lon: number | null;
+  onboarded_at: string | null;
+}
+
+/** 한 시각(HH:00)의 날씨. 단기예보 카테고리 이름을 소문자로 사용. */
+export interface HourWeather {
+  tmp: number; // 기온 °C
+  wsd: number; // 풍속 m/s
+  pty: number; // 강수형태 0없음 1비 2비/눈 3눈 4소나기
+  pop: number; // 강수확률 %
+  pcp: number; // 1시간 강수량 mm
+  sno: number; // 1시간 신적설 cm
+  reh: number | null; // 습도 %
+  sky: number | null; // 하늘상태 1맑음 3구름많음 4흐림
+}
+
+/** key = "00".."23" */
+export type HourlyWeather = Record<string, HourWeather>;
+
+export const SENSITIVITY_OFFSET: Record<ColdSensitivity, number> = {
+  cold: -2,
+  normal: 0,
+  hot: 2,
+};

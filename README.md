@@ -1,1 +1,67 @@
-# weather-than-yesterday
+# Weather than Yesterday ⛅
+
+오늘 날씨를 **어제 같은 시간대**와 비교해서 체감 차이를 알려주고, 사진 없이 **적게 묻고 소거법으로 좁혀서** 옷차림을 추천하는 PWA.
+
+Next.js 16 (App Router, Proxy) · Tailwind CSS v4 · Supabase (Auth + Postgres + RLS) · 기상청 공공데이터 API
+
+## 빠른 시작
+
+```bash
+npm install
+cp .env.example .env.local   # 값 채우기
+npm run dev
+```
+
+1. [Supabase](https://supabase.com)에서 프로젝트를 만들고 **SQL Editor**에서 `supabase/migrations/0001_init.sql`을 실행.
+2. Project Settings → API에서 URL, anon(publishable) key, service role key를 `.env.local`에 입력.
+3. Authentication → URL Configuration의 Site URL을 배포 주소로 설정. 이메일 확인을 켜 두면 확인 메일의 링크가 `/auth/confirm`으로 들어옴.
+4. `KMA_SERVICE_KEY`에는 공공데이터포털 **일반 인증키**(단기예보·ASOS 시간자료 공용)를 입력.
+
+| 명령 | 설명 |
+| --- | --- |
+| `npm run dev` | 개발 서버 |
+| `npm run build && npm start` | 프로덕션 빌드 (서비스워커는 프로덕션에서만 등록) |
+| `npm test` | 추천 엔진·격자 변환·파싱 단위 테스트 (vitest) |
+
+## 구조
+
+```
+supabase/migrations/0001_init.sql   테이블 3개 + RLS + RPC(exclude_item, restore_item, submit_outfit_feedback)
+src/lib/weather/
+  grid.ts        위경도 → 기상청 격자(nx, ny) 변환
+  kma.ts         단기예보(getVilageFcst) / ASOS 시간자료(getWthrDataList) 호출·파싱
+  feelsLike.ts   기상청 체감온도식 (겨울 풍속 / 여름 습구온도)
+  summary.ts     외출 시간대 요약, '어제보다 체감 -4°C, 바람 강함' 브리핑
+  service.ts     daily_weather_cache 우선 조회 → 없으면 API 호출 후 저장
+  stations.ts    주요 ASOS 지점 (어제 캐시가 없을 때 가장 가까운 지점 관측값 사용)
+src/lib/recommend/
+  catalog.ts     아우터·상의·하의·신발·소품 카탈로그 (적정 체감온도 범위, 스타일, 방풍/방수)
+  engine.ts      추천 엔진 (순수 함수)
+src/app/api/today/route.ts   메인 화면 데이터 API
+src/app/{login,onboarding,settings}/  화면
+src/components/home/          피드백 카드 · 비교 브리핑 · 추천 코디 카드
+src/proxy.ts                  Supabase 세션 갱신 + 비로그인 리다이렉트
+```
+
+## 추천 로직 요약
+
+1. 외출 시간대(출근/퇴근)에 걸치는 정시 예보만 뽑는다. 예: `07:30-08:30` → 07시, 08시.
+2. 시간대별 평균 **체감온도**(기온·풍속·습도)를 구하고, **개인 보정**을 더한다:
+   `개인 체감 = 체감온도 + 성향 보정(-2/0/+2) + temp_offset(피드백으로 학습)`
+3. 두 시간대 중 **더 추운 쪽**을 기준으로 슬롯마다 후보 점수를 매긴다. 적정 범위에서 벗어나면 벌점을 주고, 너무 얇은 쪽에는 더 큰 벌점을 준다.
+4. **소거법**: 보유하지 않은 아우터와 `excluded_items`는 후보에서 뺀다.
+5. 예외 규칙
+   - 비/눈 → 방수 신발, 어두운 하의, 우산 (눈이면 미끄럼 방지 부츠)
+   - 풍속 7m/s 이상 → 방풍 아우터(자켓/트렌치, 패딩류) 우선
+   - 출퇴근 체감 차 8°C 이상 → 레이어링 (상의는 중간 온도 기준, 아우터는 추운 시간대 기준)
+
+## 어제 데이터 확보 전략
+
+- 앱을 열 때마다 오늘 예보를 `daily_weather_cache(date, region_code=nx_ny)`에 저장한다(3시간 TTL). 그래서 **다음 날에는 이 캐시가 '어제 동시간대' 데이터가 된다**.
+- 어제 캐시가 없으면(첫날, 새 지역) 가장 가까운 ASOS 지점의 **어제 관측값**을 불러와 캐시한다.
+- 오늘 예보는 전날 23시 발표를 바탕에 깔고 최신 발표로 덮어쓴다. 저녁에 열어도 오전 시간대 값이 빠지지 않는다.
+
+## 점진적 개인화 루프
+
+- **나 이거 없어** → `exclude_item` RPC로 `excluded_items`에 추가되고, 즉시 재추천한다. 설정 화면에서 되돌릴 수 있다.
+- **어제 추천 어땠나요?** → `submit_outfit_feedback` RPC. 좀 추웠어는 -1°C, 좀 더웠어는 +1°C, 범위는 ±6°C. 하루에 한 번만 반영된다.
