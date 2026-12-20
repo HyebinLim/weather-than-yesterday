@@ -71,8 +71,9 @@ export function Home() {
 
   async function sendFeedback(date: string, fb: Feedback, worn: Worn) {
     const before = data?.profile.temp_offset ?? 0;
-    // 추천대로 입었으면 예전 방식 그대로 호출 (마이그레이션 0003 전에도 동작)
-    const args = worn ? { p_date: date, p_feedback: fb, p_worn_outer: worn } : { p_date: date, p_feedback: fb };
+    // 추천대로 입었으면 바꾼 옷 없이 호출 (예전 마이그레이션에서도 동작)
+    const changed = Object.keys(worn).length > 0;
+    const args = changed ? { p_date: date, p_feedback: fb, p_worn: worn } : { p_date: date, p_feedback: fb };
     const { data: after, error } = await supabaseBrowser().rpc("submit_outfit_feedback", args);
     if (error) return flash("저장하지 못했어요.");
     const delta = typeof after === "number" ? after - before : 0;
@@ -83,7 +84,7 @@ export function Home() {
           ? "다음부터 1°C 더 가볍게 입혀 드릴게요"
           : fb === "ok"
             ? "좋아요! 지금 기준을 유지할게요"
-            : worn
+            : changed
               ? "입은 옷을 생각하면 자연스러운 결과라 기준은 그대로 둘게요"
               : "보정값이 이미 끝까지 와 있어요. 설정에서 성향을 바꿔 보세요",
     );
@@ -122,11 +123,12 @@ export function Home() {
               key={data.pendingFeedback.date}
               pending={data.pendingFeedback}
               ownedOuters={data.profile.owned_outers}
+              itemStats={data.profile.item_stats}
               onSubmit={sendFeedback}
             />}
           <BriefingCard data={data} />
           {data.recommendation ? (
-            <OutfitCard rec={data.recommendation} profile={data.profile} onExclude={excludeItem} />
+            <OutfitCard rec={data.recommendation} profile={data.profile} learnedDays={data.learnedDays} onExclude={excludeItem} />
           ) : (
             <div className="rounded-3xl bg-white dark:bg-slate-900 p-5 text-sm text-slate-500 dark:text-slate-400 shadow-sm">
               외출 시간대의 예보가 아직 없어요. 설정에서 시간대를 확인해 주세요.

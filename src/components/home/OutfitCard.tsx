@@ -13,10 +13,12 @@ const SLOTS: { key: "outer" | "top" | "bottom" | "shoes"; label: string }[] = [
 export function OutfitCard({
   rec,
   profile,
+  learnedDays,
   onExclude,
 }: {
   rec: OutfitRecommendation;
   profile: TodayResponse["profile"];
+  learnedDays: number;
   onExclude: (id: string, name: string) => void;
 }) {
   const offsetText = [
@@ -35,6 +37,7 @@ export function OutfitCard({
             내 기준 체감 <b className="tabular-nums text-slate-700 dark:text-slate-200">{Math.round(rec.effectiveTemp)}°C</b>
             {offsetText && ` (${offsetText})`}
           </p>
+          <LearnProgress days={learnedDays} />
         </div>
         <div className="flex gap-1">
           {rec.flags.rain && <Badge>☔ 비</Badge>}
@@ -132,4 +135,26 @@ function ItemRow({ label, item, onExclude }: { label: string; item: RecItem; onE
 
 function Badge({ children }: { children: React.ReactNode }) {
   return <span className="whitespace-nowrap rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-medium">{children}</span>;
+}
+
+export const LEARN_GOAL = 14;
+
+/** 처음 2주: 알아가는 중 n/14, 그 뒤: 맞춤 추천 중 */
+function LearnProgress({ days }: { days: number }) {
+  if (days >= LEARN_GOAL) {
+    return <p className="mt-1.5 text-xs font-medium text-blue-600 dark:text-blue-400">✨ 내 체질과 옷에 맞춘 추천이에요</p>;
+  }
+  return (
+    <div className="mt-1.5 w-44">
+      <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
+        <span>🤝 알아가는 중</span>
+        <span className="tabular-nums">
+          {days}/{LEARN_GOAL}일
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+        <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${Math.max(4, (days / LEARN_GOAL) * 100)}%` }} />
+      </div>
+    </div>
+  );
 }

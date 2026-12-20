@@ -1,10 +1,10 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BOTTOMS, ITEM_INDEX, OUTER_LABELS, SHOES, TOPS } from "@/lib/recommend/catalog";
+import { ITEM_INDEX, OUTER_LABELS } from "@/lib/recommend/catalog";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { parseWindow } from "@/lib/time";
-import type { ColdSensitivity, OuterId, OutdoorTime, Style, UserProfile } from "@/lib/types";
+import type { ColdSensitivity, ItemStats, OuterId, OutdoorTime, Style, UserProfile } from "@/lib/types";
 import { PushToggle } from "./PushToggle";
 
 const SENSITIVITY: { id: ColdSensitivity; label: string; sub: string; emoji: string }[] = [
@@ -22,11 +22,6 @@ const OUTDOOR: { id: OutdoorTime; label: string; sub: string }[] = [
   { id: "30m", label: "30분", sub: "대중교통" },
   { id: "1h", label: "1시간", sub: "걷기 많음" },
   { id: "3h", label: "3시간+", sub: "야외 위주" },
-];
-const WARDROBE = [
-  { title: "상의", items: TOPS },
-  { title: "하의", items: BOTTOMS },
-  { title: "신발", items: SHOES },
 ];
 const OUTER_IDS = Object.keys(OUTER_LABELS) as OuterId[];
 
@@ -48,7 +43,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
   const [styles, setStyles] = useState<Style[]>([]);
   const [outers, setOuters] = useState<OuterId[]>([]);
   const [outdoor, setOutdoor] = useState<OutdoorTime>("30m");
-  const [ownedItems, setOwnedItems] = useState<string[]>([]);
+  const [itemStats, setItemStats] = useState<ItemStats>({});
   const [morning, setMorning] = useState<[string, string]>(splitWindow(DEFAULT_MORNING));
   const [evening, setEvening] = useState<[string, string]>(splitWindow(DEFAULT_EVENING));
   const [showTime, setShowTime] = useState(false);
@@ -71,7 +66,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         setStyles(p.styles ?? []);
         setOuters(p.owned_outers ?? []);
         setOutdoor(p.outdoor_time ?? "30m");
-        setOwnedItems(p.owned_items ?? []);
+        setItemStats(p.item_stats ?? {});
         setMorning(splitWindow(p.morning_window ?? DEFAULT_MORNING));
         setEvening(splitWindow(p.evening_window ?? DEFAULT_EVENING));
         setTempOffset(p.temp_offset ?? 0);
@@ -101,7 +96,6 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       styles,
       owned_outers: outers,
       outdoor_time: outdoor,
-      ...(mode === "edit" ? { owned_items: ownedItems } : {}),
       morning_window: mw,
       evening_window: ew,
       ...(mode === "onboarding" ? { onboarded_at: new Date().toISOString() } : {}),
@@ -114,6 +108,11 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
   async function restore(itemId: string) {
     const { data } = await supabase.rpc("restore_item", { p_item_id: itemId });
     if (data) setExcluded(data as string[]);
+  }
+
+  async function forget(itemId: string) {
+    const { data } = await supabase.rpc("forget_item", { p_item_id: itemId });
+    if (data) setItemStats(data as ItemStats);
   }
 
   async function resetOffset() {
@@ -222,32 +221,13 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       </Section>
 
       {mode === "edit" && (
-        <Section n={6} title="내 옷장" hint="고르면 가진 것 안에서만 추천해요 · 비워 두면 전체에서">
-          <div className="space-y-3">
-            {WARDROBE.map((g) => (
-              <div key={g.title}>
-                <div className="mb-1.5 text-xs text-slate-500 dark:text-slate-400">{g.title}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {g.items.map((it) => (
-                    <Chip key={it.id} small active={ownedItems.includes(it.id)} onClick={() => setOwnedItems(toggle(ownedItems, it.id))}>
-                      {it.emoji} {it.name}
-                    </Chip>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {mode === "edit" && (
-        <Section n={7} title="알림">
+        <Section n={6} title="알림">
           <PushToggle />
         </Section>
       )}
 
       {mode === "edit" && (
-        <Section n={8} title="학습된 개인화">
+        <Section n={7} title="학습된 개인화">
           <div className="flex items-center justify-between text-sm">
             <span>
               피드백 보정값{" "}
@@ -262,6 +242,30 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
               </button>
             )}
           </div>
+          <div className="mt-3 text-sm text-slate-500 dark:text-slate-400">앱이 알게 된 내 옷</div>
+          {Object.keys(itemStats).length === 0 ? (
+            <p className="mt-1 text-sm text-slate-400">피드백 때 알려 주신 옷이 여기 쌓여요</p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {Object.entries(itemStats)
+                .filter(([id]) => ITEM_INDEX[id])
+                .sort((a, b) => b[1].n - a[1].n)
+                .map(([id, st]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => forget(id)}
+                    className="rounded-full bg-slate-100 px-3 py-1.5 text-sm dark:bg-slate-800"
+                    title="잊기"
+                  >
+                    {ITEM_INDEX[id].emoji} {ITEM_INDEX[id].name}
+                    <span className="ml-1 text-xs text-slate-400">
+                      {st.n}회{st.shift >= 1 ? " · 얇은 편" : st.shift <= -1 ? " · 따뜻한 편" : ""} ✕
+                    </span>
+                  </button>
+                ))}
+            </div>
+          )}
           <div className="mt-3 text-sm text-slate-500 dark:text-slate-400">&lsquo;나 이거 없어&rsquo;로 뺀 아이템</div>
           {excluded.length === 0 ? (
             <p className="mt-1 text-sm text-slate-400">아직 없어요</p>

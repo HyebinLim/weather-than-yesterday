@@ -81,17 +81,23 @@ describe("추천 엔진", () => {
     expect(t(undefined, 10)).toBe(10);
   });
 
-  it("내 옷장: 등록한 슬롯은 그 안에서만, 비운 슬롯은 전체에서", () => {
-    const r = recommendOutfit([win(-5)], profile({ owned_items: ["top_hoodie", "shoes_sneakers"] }))!;
-    expect(r.top?.id).toBe("top_hoodie");
-    expect(r.shoes?.id).toBe("shoes_sneakers");
-    expect(r.bottom?.id).toBe("bottom_wool_slacks");
+  it("입은 옷 학습: 자주 입은 옷이 비슷한 후보보다 먼저", () => {
+    expect(recommendOutfit([win(-5)], profile())!.top?.id).toBe("top_knit");
+    const r = recommendOutfit([win(-5)], profile({ item_stats: { top_turtleneck: { n: 5, shift: 0 } } }))!;
+    expect(r.top?.id).toBe("top_turtleneck");
   });
 
-  it("비 오는데 방수 신발이 없으면 안내한다", () => {
-    const r = recommendOutfit([win(12, { pty: 1, pop: 80 })], profile({ owned_items: ["shoes_loafer"] }))!;
-    expect(r.shoes?.id).toBe("shoes_loafer");
-    expect(r.notes.join(" ")).toContain("방수 신발이 옷장에 없어요");
+  it("입은 옷 학습: 자주 입어도 온도에 안 맞으면 고르지 않는다", () => {
+    const r = recommendOutfit([win(-5)], profile({ item_stats: { top_tee: { n: 50, shift: 0 } } }))!;
+    expect(r.top?.id).not.toBe("top_tee");
+  });
+
+  it("입은 옷 학습: 내 울코트가 얇은 편이면(+3°) 2°C에선 더 따뜻한 걸", () => {
+    expect(recommendOutfit([win(2)], profile())!.outer?.id).toBe("wool_coat");
+    const r = recommendOutfit([win(2)], profile({ item_stats: { wool_coat: { n: 3, shift: 3 } } }))!;
+    expect(r.outer?.id).toBe("long_padding");
+    const r2 = recommendOutfit([win(5)], profile({ item_stats: { wool_coat: { n: 3, shift: 3 } } }))!;
+    expect(r2.outer).toMatchObject({ id: "wool_coat", reason: expect.stringContaining("얇은 편") });
   });
 
   it("데이터가 없으면 null", () => expect(recommendOutfit([null, null], profile())).toBeNull());

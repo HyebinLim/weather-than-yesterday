@@ -10,6 +10,7 @@ import { buildNarrative } from "@/lib/weather/narrative";
 import { summarizeWindow } from "@/lib/weather/summary";
 
 const err = (body: TodayError, status: number) => NextResponse.json(body, { status });
+const pick = (x: { id?: string; name?: string } | null | undefined) => (x?.id ? { id: x.id, name: x.name ?? x.id } : null);
 
 /** GET /api/today?lat=37.5&lon=127.0 — 오늘 비교 브리핑 + 개인화 코디 */
 export async function GET(req: NextRequest) {
@@ -103,6 +104,11 @@ export async function GET(req: NextRequest) {
   const todayLog = logs?.find((l) => l.date === today && !l.feedback);
   const yLog = logs?.find((l) => l.date === yesterdayDate && !l.feedback);
   const fbLog = (eveningOver && todayLog) || yLog || null;
+  const { count: learnedDays } = await supabase
+    .from("outfit_feedback_logs")
+    .select("date", { count: "exact", head: true })
+    .eq("user_id", user.id)
+    .not("feedback", "is", null);
 
   const { nx, ny } = latLonToGrid(lat, lon);
   const body: TodayResponse = {
@@ -122,16 +128,21 @@ export async function GET(req: NextRequest) {
           when: fbLog.date === today ? "today" : "yesterday",
           effectiveTemp: fbLog.effective_temp,
           outfit: outfitOneLiner(fbLog.recommended_outfit),
-          recOuter: fbLog.recommended_outfit?.outer
-            ? { id: fbLog.recommended_outfit.outer.id, name: fbLog.recommended_outfit.outer.name }
-            : null,
+          rec: {
+            outer: pick(fbLog.recommended_outfit?.outer),
+            top: pick(fbLog.recommended_outfit?.top),
+            bottom: pick(fbLog.recommended_outfit?.bottom),
+            shoes: pick(fbLog.recommended_outfit?.shoes),
+          },
         }
       : null,
     profile: {
       cold_sensitivity: profile.cold_sensitivity,
       temp_offset: profile.temp_offset,
       owned_outers: profile.owned_outers ?? [],
+      item_stats: profile.item_stats ?? {},
     },
+    learnedDays: learnedDays ?? 0,
     sources: { today: todayW.source, yesterday: yesterdayW?.source ?? null },
   };
   return NextResponse.json(body, { headers: { "Cache-Control": "private, no-store" } });

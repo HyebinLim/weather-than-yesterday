@@ -1,35 +1,51 @@
 "use client";
 import { useState } from "react";
-import type { TodayResponse } from "@/lib/api-types";
-import { OUTER_LABELS } from "@/lib/recommend/catalog";
-import type { Feedback, OuterId } from "@/lib/types";
+import type { TodayResponse, WornSlot } from "@/lib/api-types";
+import { BOTTOMS, ITEM_INDEX, OUTER_LABELS, SHOES, TOPS, type CatalogItem } from "@/lib/recommend/catalog";
+import type { Feedback, ItemStats, OuterId } from "@/lib/types";
 
 const OPTIONS: { id: Feedback; label: string; emoji: string }[] = [
   { id: "ok", label: "딱 맞았어", emoji: "👌" },
   { id: "cold", label: "좀 추웠어", emoji: "🥶" },
   { id: "hot", label: "좀 더웠어", emoji: "🥵" },
 ];
+const SLOTS: { slot: WornSlot; label: string }[] = [
+  { slot: "outer", label: "아우터" },
+  { slot: "top", label: "상의" },
+  { slot: "bottom", label: "하의" },
+  { slot: "shoes", label: "신발" },
+];
 const ALL_OUTERS = Object.keys(OUTER_LABELS) as OuterId[];
 
-/** worn: null = 추천대로 입음, "none" = 아우터 없이, 그 외 아우터 id */
-export type Worn = string | null;
+/** 바꿔 입은 슬롯만: { outer: "fleece", top: "top_hoodie" } — 비어 있으면 추천대로 입은 것 */
+export type Worn = Partial<Record<WornSlot, string>>;
+
+const nameOf = (id: string) => (id === "none" ? "안 입음" : (ITEM_INDEX[id]?.name ?? id));
+
+function choicesFor(slot: WornSlot, ownedOuters: OuterId[], stats: ItemStats): string[] {
+  const byFamiliar = (list: CatalogItem[]) =>
+    list.map((i) => i.id).sort((a, b) => (stats[b]?.n ?? 0) - (stats[a]?.n ?? 0));
+  if (slot === "outer") return [...(ownedOuters.length ? ownedOuters : ALL_OUTERS), "none"];
+  return byFamiliar(slot === "top" ? TOPS : slot === "bottom" ? BOTTOMS : SHOES);
+}
 
 export function FeedbackCard({
   pending,
   ownedOuters,
+  itemStats,
   onSubmit,
 }: {
   pending: NonNullable<TodayResponse["pendingFeedback"]>;
   ownedOuters: OuterId[];
+  itemStats: ItemStats;
   onSubmit: (date: string, fb: Feedback, worn: Worn) => Promise<void>;
 }) {
   const [sending, setSending] = useState<Feedback | null>(null);
   const [different, setDifferent] = useState(false);
-  const [worn, setWorn] = useState<string | null>(null);
+  const [worn, setWorn] = useState<Worn>({});
+  const [open, setOpen] = useState<WornSlot | null>(null);
 
-  const choices: string[] = (ownedOuters.length ? ownedOuters : ALL_OUTERS).filter((id) => id !== pending.recOuter?.id);
-  if (pending.recOuter) choices.push("none");
-  const needPick = different && !worn;
+  const current = (slot: WornSlot) => worn[slot] ?? pending.rec[slot]?.id ?? (slot === "outer" ? "none" : null);
 
   return (
     <section className="rounded-3xl bg-gradient-to-br from-amber-50 to-orange-50 p-4 ring-1 ring-amber-100 dark:from-amber-500/10 dark:to-orange-500/10 dark:ring-amber-500/20">
@@ -51,7 +67,8 @@ export function FeedbackCard({
             aria-checked={different === o.v}
             onClick={() => {
               setDifferent(o.v);
-              setWorn(null);
+              setWorn({});
+              setOpen(o.v ? "outer" : null);
             }}
             className={`flex-1 rounded-full py-1.5 font-medium transition ${
               different === o.v ? "bg-amber-500 text-white shadow-sm" : "text-slate-600 dark:text-slate-300"
@@ -63,24 +80,50 @@ export function FeedbackCard({
       </div>
 
       {different && (
-        <div className="mt-3">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            어떤 아우터를 입었나요?{pending.recOuter && ` (추천: ${pending.recOuter.name})`}
-          </p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {choices.map((id) => (
-              <button
-                key={id}
-                aria-pressed={worn === id}
-                onClick={() => setWorn(id)}
-                className={`rounded-full px-3 py-1.5 text-sm transition ${
-                  worn === id ? "bg-amber-500 text-white" : "bg-white text-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                }`}
-              >
-                {id === "none" ? "아우터 없이" : OUTER_LABELS[id as OuterId]}
-              </button>
-            ))}
-          </div>
+        <div className="mt-3 divide-y divide-amber-100 overflow-hidden rounded-2xl bg-white/70 text-sm dark:divide-slate-800 dark:bg-slate-900/60">
+          <p className="px-3 pt-2.5 pb-1 text-xs text-slate-500 dark:text-slate-400">바꿔 입은 것만 눌러서 고쳐 주세요</p>
+          {SLOTS.map(({ slot, label }) => {
+            const cur = current(slot);
+            const changed = worn[slot] !== undefined && worn[slot] !== pending.rec[slot]?.id;
+            return (
+              <div key={slot}>
+                <button
+                  type="button"
+                  onClick={() => setOpen(open === slot ? null : slot)}
+                  aria-expanded={open === slot}
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+                >
+                  <span className="w-10 shrink-0 text-xs text-slate-500 dark:text-slate-400">{label}</span>
+                  <span className={`min-w-0 flex-1 truncate font-medium ${changed ? "text-amber-600 dark:text-amber-400" : ""}`}>
+                    {cur ? nameOf(cur) : "—"}
+                  </span>
+                  <span className="text-xs text-slate-400">{open === slot ? "▴" : "바꾸기 ▾"}</span>
+                </button>
+                {open === slot && (
+                  <div className="flex flex-wrap gap-1.5 px-3 pb-3">
+                    {choicesFor(slot, ownedOuters, itemStats).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={cur === id}
+                        onClick={() => {
+                          setWorn({ ...worn, [slot]: id });
+                          setOpen(null);
+                        }}
+                        className={`rounded-full px-3 py-1.5 transition ${
+                          cur === id
+                            ? "bg-amber-500 text-white"
+                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        }`}
+                      >
+                        {nameOf(id)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -88,10 +131,14 @@ export function FeedbackCard({
         {OPTIONS.map((o) => (
           <button
             key={o.id}
-            disabled={sending !== null || needPick}
+            disabled={sending !== null}
             onClick={async () => {
               setSending(o.id);
-              await onSubmit(pending.date, o.id, different ? worn : null);
+              // 추천과 같은 걸 골랐으면 바꾼 게 아니다
+              const changed = Object.fromEntries(
+                Object.entries(worn).filter(([slot, id]) => id !== (pending.rec[slot as WornSlot]?.id ?? (slot === "outer" ? "none" : undefined))),
+              ) as Worn;
+              await onSubmit(pending.date, o.id, different ? changed : {});
             }}
             className={`rounded-2xl bg-white py-2.5 text-sm font-medium shadow-sm transition active:scale-95 disabled:opacity-50 dark:bg-slate-900 ${
               sending === o.id ? "ring-2 ring-amber-400" : ""

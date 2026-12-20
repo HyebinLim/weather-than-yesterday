@@ -12,7 +12,7 @@ cp .env.example .env.local   # 값 채우기
 npm run dev
 ```
 
-1. [Supabase](https://supabase.com)에서 프로젝트를 만들고 **SQL Editor**에서 `supabase/migrations/`의 파일을 번호 순서대로 실행 (`0001_init.sql` → `0002_grants.sql` → `0003_personalization.sql` → `0004_outdoor_time.sql`). 0002가 없으면 로그인 후 `permission denied for table` 오류가 납니다.
+1. [Supabase](https://supabase.com)에서 프로젝트를 만들고 **SQL Editor**에서 `supabase/migrations/`의 파일을 번호 순서대로 실행 (`0001_init.sql` → `0002_grants.sql` → `0003_personalization.sql` → `0004_outdoor_time.sql` → `0005_learn_from_worn.sql`). 0002가 없으면 로그인 후 `permission denied for table` 오류가 납니다.
 2. Project Settings → API에서 URL, anon(publishable) key, service role key를 `.env.local`에 입력.
 3. Authentication → URL Configuration의 Site URL을 배포 주소로 설정. 이메일 확인을 켜 두면 확인 메일의 링크가 `/auth/confirm`으로 들어옴.
 4. (선택) 구글 로그인: Google Cloud Console에서 OAuth 클라이언트(웹 애플리케이션)를 만들고, 승인된 리디렉션 URI에 `https://<project-ref>.supabase.co/auth/v1/callback`을 넣는다. 발급된 Client ID/Secret을 Supabase → Authentication → Sign In / Providers → Google에 입력. Redirect URLs에는 `https://<배포주소>/**`와 `http://localhost:3000/**`가 있어야 `/auth/callback`으로 돌아온다.
@@ -66,9 +66,13 @@ src/proxy.ts                  Supabase 세션 갱신 + 비로그인 리다이렉
 
 - **나 이거 없어** → `exclude_item` RPC로 `excluded_items`에 추가되고, 즉시 재추천한다. 설정 화면에서 되돌릴 수 있다.
 - **어제(퇴근 뒤엔 오늘) 추천 어땠나요?** → `submit_outfit_feedback` RPC. 좀 추웠어는 -1°C, 좀 더웠어는 +1°C, 범위는 ±6°C. 하루에 한 번만 반영된다.
-- **다르게 입었어** → 실제로 입은 아우터를 고르면 추천과 비교해 보정한다. 추천보다 얇게 입고 추웠거나 두껍게 입고 더웠으면 당연한 결과라 그대로 두고, 얇게 입고도 괜찮았으면 +1°C, 두껍게 입고도 괜찮거나 추웠으면 -1°C.
+- **다르게 입었어** → 실제로 입은 아우터가 추천과 다르면 추천과 비교해 보정한다. 추천보다 얇게 입고 추웠거나 두껍게 입고 더웠으면 당연한 결과라 그대로 두고, 얇게 입고도 괜찮았으면 +1°C, 두껍게 입고도 괜찮거나 추웠으면 -1°C.
 - **바깥에 있는 시간** (10분 이하/30분/1시간/3시간 이상) → 추운 날 +2/0/-1/-2°C, 25°C 이상인 날 0/0/+1/+2°C로 체감을 보정한다.
-- **내 옷장** (설정) → 상의·하의·신발을 고르면 그 슬롯은 가진 것 안에서만 추천한다. 비워 두면 전체에서 고른다.
+- **입은 옷으로 학습** → 피드백 때 '다르게 입었어'에서 바꿔 입은 옷만 고치면, 입은 옷이 `item_stats`에 쌓인다.
+  - 자주 입은 옷은 비슷한 후보 중 먼저 추천한다 (온도가 안 맞으면 고르지 않음).
+  - 추천과 같은 두께의 아우터를 입고 추웠으면 그 옷의 적정 온도를 +0.5°C, 더웠으면 -0.5°C 옮긴다 (±3). '내 울코트는 얇은 편' 같은 차이를 옷마다 따로 학습한다.
+  - 설정 → 학습된 개인화에서 알게 된 옷을 보고 하나씩 잊게 할 수 있다.
+- **처음 2주** → 첫 실행 때 안내 화면으로 알려 주고, 추천 카드에 '알아가는 중 n/14일'을 보여 준다.
 
 ## 퇴근 후 피드백 알림 (웹 푸시)
 
