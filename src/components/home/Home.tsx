@@ -124,6 +124,7 @@ export function Home() {
               pending={data.pendingFeedback}
               ownedOuters={data.profile.owned_outers}
               itemStats={data.profile.item_stats}
+              skirtOk={data.profile.skirt_ok}
               onSubmit={sendFeedback}
             />}
           <BriefingCard data={data} />
@@ -154,6 +155,7 @@ function hideItem(rec: TodayResponse["recommendation"], id: string): TodayRespon
     outer: drop(rec.outer),
     top: drop(rec.top),
     bottom: drop(rec.bottom),
+    legwear: drop(rec.legwear ?? null),
     shoes: drop(rec.shoes),
     extras: rec.extras.filter((e) => e.id !== id),
   };

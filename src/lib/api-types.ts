@@ -3,7 +3,7 @@ import type { ColdSensitivity, ItemStats, OuterId } from "@/lib/types";
 import type { Narrative } from "@/lib/weather/narrative";
 import type { WindowSummary } from "@/lib/weather/summary";
 
-export type WornSlot = "outer" | "top" | "bottom" | "shoes";
+export type WornSlot = "outer" | "top" | "bottom" | "legwear" | "shoes";
 
 export interface WindowCompare {
   label: string; // "출근" | "퇴근"
@@ -28,7 +28,7 @@ export interface TodayResponse {
     /** 추천했던 옷 — '다르게 입었어'에서 바꾼 것만 고르게 */
     rec: Record<WornSlot, { id: string; name: string } | null>;
   } | null;
-  profile: { cold_sensitivity: ColdSensitivity; temp_offset: number; owned_outers: OuterId[]; item_stats: ItemStats };
+  profile: { cold_sensitivity: ColdSensitivity; temp_offset: number; owned_outers: OuterId[]; item_stats: ItemStats; skirt_ok: boolean };
   /** 피드백을 준 날 수 — 2주(14일) 동안 '알아가는 중' 표시 */
   learnedDays: number;
   sources: { today: string; yesterday: string | null };

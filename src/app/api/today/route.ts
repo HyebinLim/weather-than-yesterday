@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { TodayError, TodayResponse, WindowCompare } from "@/lib/api-types";
+import { loadCatalog } from "@/lib/recommend/catalog-db";
 import { outfitOneLiner, recommendOutfit } from "@/lib/recommend/engine";
 import { supabaseServer } from "@/lib/supabase/server";
 import { kstDate, kstParts, parseWindow } from "@/lib/time";
@@ -73,9 +74,11 @@ export async function GET(req: NextRequest) {
     };
   });
 
+  const catalog = await loadCatalog(supabase);
   const recommendation = recommendOutfit(
     windows.map((w) => w.today),
     profile,
+    { catalog, seed: today },
   );
 
   const kp = kstParts(now);
@@ -133,6 +136,7 @@ export async function GET(req: NextRequest) {
             top: pick(fbLog.recommended_outfit?.top),
             bottom: pick(fbLog.recommended_outfit?.bottom),
             shoes: pick(fbLog.recommended_outfit?.shoes),
+            legwear: pick(fbLog.recommended_outfit?.legwear),
           },
         }
       : null,
@@ -141,6 +145,7 @@ export async function GET(req: NextRequest) {
       temp_offset: profile.temp_offset,
       owned_outers: profile.owned_outers ?? [],
       item_stats: profile.item_stats ?? {},
+      skirt_ok: !!profile.skirt_ok,
     },
     learnedDays: learnedDays ?? 0,
     sources: { today: todayW.source, yesterday: yesterdayW?.source ?? null },

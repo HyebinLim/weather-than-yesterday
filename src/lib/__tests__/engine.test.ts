@@ -70,7 +70,8 @@ describe("추천 엔진", () => {
   it("더운 날엔 아우터 없음", () => {
     const r = recommendOutfit([win(28), win(26)], profile({ styles: ["casual"] }))!;
     expect(r.outer).toBeNull();
-    expect(r.top?.id).toBe("top_tee");
+    expect(["top_tee", "top_polo", "top_sleeveless", "top_short_blouse"]).toContain(r.top?.id);
+    expect(r.top?.slot).toBe("top");
   });
 
   it("바깥에 있는 시간: 오래 있을수록 더 춥게, 잠깐이면 덜 춥게, 더운 날 오래 있으면 더 덥게", () => {
@@ -82,7 +83,7 @@ describe("추천 엔진", () => {
   });
 
   it("입은 옷 학습: 자주 입은 옷이 비슷한 후보보다 먼저", () => {
-    expect(recommendOutfit([win(-5)], profile())!.top?.id).toBe("top_knit");
+    expect(recommendOutfit([win(-5)], profile())!.top?.id).not.toBe("top_turtleneck");
     const r = recommendOutfit([win(-5)], profile({ item_stats: { top_turtleneck: { n: 5, shift: 0 } } }))!;
     expect(r.top?.id).toBe("top_turtleneck");
   });
@@ -98,6 +99,44 @@ describe("추천 엔진", () => {
     expect(r.outer?.id).toBe("long_padding");
     const r2 = recommendOutfit([win(5)], profile({ item_stats: { wool_coat: { n: 3, shift: 3 } } }))!;
     expect(r2.outer).toMatchObject({ id: "wool_coat", reason: expect.stringContaining("얇은 편") });
+  });
+
+  it("원피스·치마는 '원피스·치마도 입어요'를 켠 사람에게만", () => {
+    for (const t of [-8, 2, 12, 18, 28]) {
+      const r = recommendOutfit([win(t)], profile({ styles: ["casual"] }), { seed: "2026-12-20" })!;
+      expect(r.top?.slot).toBe("top");
+      expect(r.bottom?.id.startsWith("skirt_")).toBe(false);
+      expect(r.legwear ?? null).toBeNull();
+    }
+  });
+
+  it("치마·원피스엔 날씨에 맞는 스타킹: 추우면 기모, 선선하면 얇은 것, 더우면 맨다리", () => {
+    const leg = (t: number) => {
+      // 여러 날짜 중 치마·원피스가 나온 날의 스타킹을 모은다
+      const out = new Set<string>();
+      for (let d = 1; d <= 30; d++) {
+        const r = recommendOutfit([win(t)], profile({ styles: ["office", "casual"], skirt_ok: true }), {
+          seed: `2026-11-${String(d).padStart(2, "0")}`,
+        })!;
+        const skirt = r.top?.slot === "onepiece" || r.bottom?.id.startsWith("skirt_");
+        if (skirt) out.add(r.legwear?.id ?? "bare");
+      }
+      return [...out];
+    };
+    expect(leg(-3).every((id) => id.includes("fleece"))).toBe(true);
+    expect(leg(-3).length).toBeGreaterThan(0);
+    expect(leg(16).every((id) => ["leg_nude", "leg_black_sheer", "leg_knee_socks"].includes(id))).toBe(true);
+    expect(leg(28)).toEqual(["bare"]);
+  });
+
+  it("다양하게: 날짜가 바뀌면 비슷한 후보끼리 돌아가며, 같은 날엔 같은 추천", () => {
+    const pick = (seed: string) => {
+      const r = recommendOutfit([win(15)], profile({ styles: ["casual", "office"], skirt_ok: true }), { seed })!;
+      return [r.outer?.id, r.top?.id, r.bottom?.id, r.shoes?.id].join("/");
+    };
+    expect(pick("2026-12-20")).toBe(pick("2026-12-20"));
+    const days = new Set(Array.from({ length: 14 }, (_, i) => pick(`2026-12-${String(i + 1).padStart(2, "0")}`)));
+    expect(days.size).toBeGreaterThan(3);
   });
 
   it("데이터가 없으면 null", () => expect(recommendOutfit([null, null], profile())).toBeNull());

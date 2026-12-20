@@ -12,7 +12,7 @@ cp .env.example .env.local   # 값 채우기
 npm run dev
 ```
 
-1. [Supabase](https://supabase.com)에서 프로젝트를 만들고 **SQL Editor**에서 `supabase/migrations/`의 파일을 번호 순서대로 실행 (`0001_init.sql` → `0002_grants.sql` → `0003_personalization.sql` → `0004_outdoor_time.sql` → `0005_learn_from_worn.sql`). 0002가 없으면 로그인 후 `permission denied for table` 오류가 납니다.
+1. [Supabase](https://supabase.com)에서 프로젝트를 만들고 **SQL Editor**에서 `supabase/migrations/`의 파일을 번호 순서대로 실행 (`0001_init.sql` → `0002_grants.sql` → `0003_personalization.sql` → … → `0006_clothing_catalog.sql`). 이미 0001·0002를 실행한 프로젝트는 `supabase/upgrade_latest.sql` 하나만 실행해도 됩니다.. 0002가 없으면 로그인 후 `permission denied for table` 오류가 납니다.
 2. Project Settings → API에서 URL, anon(publishable) key, service role key를 `.env.local`에 입력.
 3. Authentication → URL Configuration의 Site URL을 배포 주소로 설정. 이메일 확인을 켜 두면 확인 메일의 링크가 `/auth/confirm`으로 들어옴.
 4. (선택) 구글 로그인: Google Cloud Console에서 OAuth 클라이언트(웹 애플리케이션)를 만들고, 승인된 리디렉션 URI에 `https://<project-ref>.supabase.co/auth/v1/callback`을 넣는다. 발급된 Client ID/Secret을 Supabase → Authentication → Sign In / Providers → Google에 입력. Redirect URLs에는 `https://<배포주소>/**`와 `http://localhost:3000/**`가 있어야 `/auth/callback`으로 돌아온다.
@@ -43,6 +43,25 @@ src/app/{login,onboarding,settings}/  화면
 src/components/home/          피드백 카드 · 비교 브리핑 · 추천 코디 카드
 src/proxy.ts                  Supabase 세션 갱신 + 비로그인 리다이렉트
 ```
+
+## 옷 카탈로그 (DB)
+
+추천 후보는 Supabase `clothing_items` 테이블에서 읽는다 (10분 캐시, DB에 닿지 못하면 같은 내용의 기본 목록).
+Table Editor에서 행을 추가·수정하면 바로 추천에 반영된다.
+
+| 컬럼 | 뜻 |
+| --- | --- |
+| `slot` | outer, top, bottom, onepiece, legwear(스타킹), shoes, extra(챙길 것) |
+| `min_temp`, `max_temp` | 어울리는 개인 체감온도 범위 (°C) |
+| `styles` | office / casual / sporty, 비우면 모든 스타일 |
+| `needs_legwear` | 치마·원피스: 날씨에 맞는 스타킹을 같이 추천 (24°C 이상은 맨다리) |
+| `windproof`, `waterproof`, `avoid_when_wet` | 강풍·비 예외 규칙용 |
+| `rule` | 챙길 것의 조건: rain, maybe_rain, cold, hot, layering |
+| `active` | false 로 두면 추천에서 빠짐 |
+
+기본 목록은 `src/lib/recommend/catalog-seed.json`이 원본이고, `npm run catalog:sql`로 `0006` 마이그레이션과 `upgrade_latest.sql`을 다시 만든다.
+'원피스·치마도 입어요'를 켠 사람은 날짜마다 정해지는 '치마 데이'(약 45%, -5°C 아래는 25%)에 치마나 원피스를 추천받는다.
+비슷한 점수의 옷은 날짜마다 돌아가며 추천한다 (같은 날엔 같은 추천).
 
 ## 추천 로직 요약
 

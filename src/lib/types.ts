@@ -1,13 +1,6 @@
 export type ColdSensitivity = "cold" | "normal" | "hot";
 export type Style = "office" | "casual" | "sporty";
-export type OuterId =
-  | "cardigan"
-  | "jacket_trench"
-  | "fleece"
-  | "light_padding"
-  | "wool_coat"
-  | "short_padding"
-  | "long_padding";
+export type OuterId = string; // 카탈로그(DB)의 outer id
 export type ItemStats = Record<string, { n: number; shift: number }>;
 export type Feedback = "ok" | "cold" | "hot";
 /** 한 번 나갈 때 바깥에 있는 시간 */
@@ -23,6 +16,8 @@ export interface UserProfile {
   temp_offset: number;
   excluded_items: string[];
   outdoor_time: OutdoorTime;
+  /** 원피스·치마도 추천받기 */
+  skirt_ok: boolean;
   /** 입은 옷으로 학습: { 옷 id: { n: 입은 횟수, shift: 따뜻함 보정 °C } } */
   item_stats: ItemStats;
   lat: number | null;

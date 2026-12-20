@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import type { TodayResponse, WornSlot } from "@/lib/api-types";
-import { BOTTOMS, ITEM_INDEX, OUTER_LABELS, SHOES, TOPS, type CatalogItem } from "@/lib/recommend/catalog";
+import type { Catalog, CatalogItem } from "@/lib/recommend/catalog";
+import { useCatalog } from "@/lib/recommend/use-catalog";
 import type { Feedback, ItemStats, OuterId } from "@/lib/types";
 
 const OPTIONS: { id: Feedback; label: string; emoji: string }[] = [
@@ -13,31 +14,43 @@ const SLOTS: { slot: WornSlot; label: string }[] = [
   { slot: "outer", label: "아우터" },
   { slot: "top", label: "상의" },
   { slot: "bottom", label: "하의" },
+  { slot: "legwear", label: "스타킹" },
   { slot: "shoes", label: "신발" },
 ];
-const ALL_OUTERS = Object.keys(OUTER_LABELS) as OuterId[];
+/** 비워 둘 수 있는 슬롯 (원피스면 하의 없음, 맨다리면 스타킹 없음) */
+const OPTIONAL: WornSlot[] = ["outer", "bottom", "legwear"];
 
 /** 바꿔 입은 슬롯만: { outer: "fleece", top: "top_hoodie" } — 비어 있으면 추천대로 입은 것 */
 export type Worn = Partial<Record<WornSlot, string>>;
 
-const nameOf = (id: string) => (id === "none" ? "안 입음" : (ITEM_INDEX[id]?.name ?? id));
-
-function choicesFor(slot: WornSlot, ownedOuters: OuterId[], stats: ItemStats): string[] {
+function choicesFor(slot: WornSlot, catalog: Catalog, ownedOuters: OuterId[], stats: ItemStats, skirtOk: boolean): string[] {
   const byFamiliar = (list: CatalogItem[]) =>
     list.map((i) => i.id).sort((a, b) => (stats[b]?.n ?? 0) - (stats[a]?.n ?? 0));
-  if (slot === "outer") return [...(ownedOuters.length ? ownedOuters : ALL_OUTERS), "none"];
-  return byFamiliar(slot === "top" ? TOPS : slot === "bottom" ? BOTTOMS : SHOES);
+  const outers = catalog.of("outer").map((o) => o.id);
+  const list =
+    slot === "outer"
+      ? ownedOuters.length
+        ? ownedOuters.filter((id) => outers.includes(id))
+        : outers
+      : slot === "top"
+        ? byFamiliar([...catalog.of("top"), ...(skirtOk ? catalog.of("onepiece") : [])])
+        : slot === "bottom"
+          ? byFamiliar(catalog.of("bottom").filter((b) => skirtOk || !b.needsLegwear))
+          : byFamiliar(catalog.of(slot));
+  return OPTIONAL.includes(slot) ? [...list, "none"] : list;
 }
 
 export function FeedbackCard({
   pending,
   ownedOuters,
   itemStats,
+  skirtOk,
   onSubmit,
 }: {
   pending: NonNullable<TodayResponse["pendingFeedback"]>;
   ownedOuters: OuterId[];
   itemStats: ItemStats;
+  skirtOk: boolean;
   onSubmit: (date: string, fb: Feedback, worn: Worn) => Promise<void>;
 }) {
   const [sending, setSending] = useState<Feedback | null>(null);
@@ -45,7 +58,12 @@ export function FeedbackCard({
   const [worn, setWorn] = useState<Worn>({});
   const [open, setOpen] = useState<WornSlot | null>(null);
 
-  const current = (slot: WornSlot) => worn[slot] ?? pending.rec[slot]?.id ?? (slot === "outer" ? "none" : null);
+  const catalog = useCatalog();
+  const nameOf = (id: string) => (id === "none" ? "안 입음" : (catalog.byId[id]?.name ?? id));
+  const recId = (slot: WornSlot) => pending.rec[slot]?.id ?? (OPTIONAL.includes(slot) ? "none" : null);
+  const current = (slot: WornSlot) => worn[slot] ?? recId(slot);
+  // 스타킹 줄은 치마·원피스를 입는 사람에게만
+  const slots = SLOTS.filter(({ slot }) => slot !== "legwear" || skirtOk || pending.rec.legwear);
 
   return (
     <section className="rounded-3xl bg-gradient-to-br from-amber-50 to-orange-50 p-4 ring-1 ring-amber-100 dark:from-amber-500/10 dark:to-orange-500/10 dark:ring-amber-500/20">
@@ -82,9 +100,9 @@ export function FeedbackCard({
       {different && (
         <div className="mt-3 divide-y divide-amber-100 overflow-hidden rounded-2xl bg-white/70 text-sm dark:divide-slate-800 dark:bg-slate-900/60">
           <p className="px-3 pt-2.5 pb-1 text-xs text-slate-500 dark:text-slate-400">바꿔 입은 것만 눌러서 고쳐 주세요</p>
-          {SLOTS.map(({ slot, label }) => {
+          {slots.map(({ slot, label }) => {
             const cur = current(slot);
-            const changed = worn[slot] !== undefined && worn[slot] !== pending.rec[slot]?.id;
+            const changed = worn[slot] !== undefined && worn[slot] !== recId(slot);
             return (
               <div key={slot}>
                 <button
@@ -101,7 +119,7 @@ export function FeedbackCard({
                 </button>
                 {open === slot && (
                   <div className="flex flex-wrap gap-1.5 px-3 pb-3">
-                    {choicesFor(slot, ownedOuters, itemStats).map((id) => (
+                    {choicesFor(slot, catalog, ownedOuters, itemStats, skirtOk).map((id) => (
                       <button
                         key={id}
                         type="button"
@@ -136,7 +154,7 @@ export function FeedbackCard({
               setSending(o.id);
               // 추천과 같은 걸 골랐으면 바꾼 게 아니다
               const changed = Object.fromEntries(
-                Object.entries(worn).filter(([slot, id]) => id !== (pending.rec[slot as WornSlot]?.id ?? (slot === "outer" ? "none" : undefined))),
+                Object.entries(worn).filter(([slot, id]) => id !== recId(slot as WornSlot)),
               ) as Worn;
               await onSubmit(pending.date, o.id, different ? changed : {});
             }}

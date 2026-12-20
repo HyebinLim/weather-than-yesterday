@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ITEM_INDEX, OUTER_LABELS } from "@/lib/recommend/catalog";
+import { useCatalog } from "@/lib/recommend/use-catalog";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { parseWindow } from "@/lib/time";
 import type { ColdSensitivity, ItemStats, OuterId, OutdoorTime, Style, UserProfile } from "@/lib/types";
@@ -23,7 +23,6 @@ const OUTDOOR: { id: OutdoorTime; label: string; sub: string }[] = [
   { id: "1h", label: "1시간", sub: "걷기 많음" },
   { id: "3h", label: "3시간+", sub: "야외 위주" },
 ];
-const OUTER_IDS = Object.keys(OUTER_LABELS) as OuterId[];
 
 const DEFAULT_MORNING = "07:30-08:30";
 const DEFAULT_EVENING = "18:00-18:30";
@@ -42,6 +41,9 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
   const [sensitivity, setSensitivity] = useState<ColdSensitivity>("normal");
   const [styles, setStyles] = useState<Style[]>([]);
   const [outers, setOuters] = useState<OuterId[]>([]);
+  const [skirtOk, setSkirtOk] = useState(false);
+  const catalog = useCatalog();
+  const ITEM_INDEX = catalog.byId;
   const [outdoor, setOutdoor] = useState<OutdoorTime>("30m");
   const [itemStats, setItemStats] = useState<ItemStats>({});
   const [morning, setMorning] = useState<[string, string]>(splitWindow(DEFAULT_MORNING));
@@ -64,6 +66,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         if (mode === "onboarding" && p.onboarded_at) return router.replace("/");
         setSensitivity(p.cold_sensitivity);
         setStyles(p.styles ?? []);
+        setSkirtOk(!!p.skirt_ok);
         setOuters(p.owned_outers ?? []);
         setOutdoor(p.outdoor_time ?? "30m");
         setItemStats(p.item_stats ?? {});
@@ -94,6 +97,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       id: userId,
       cold_sensitivity: sensitivity,
       styles,
+      skirt_ok: skirtOk,
       owned_outers: outers,
       outdoor_time: outdoor,
       morning_window: mw,
@@ -159,14 +163,17 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
               {s.emoji} {s.label}
             </Chip>
           ))}
+          <Chip active={skirtOk} onClick={() => setSkirtOk(!skirtOk)}>
+            👗 원피스·치마도 입어요
+          </Chip>
         </div>
       </Section>
 
       <Section n={3} title="갖고 있는 아우터" hint="가진 것 안에서만 추천해요">
         <div className="flex flex-wrap gap-2">
-          {OUTER_IDS.map((id) => (
-            <Chip key={id} active={outers.includes(id)} onClick={() => setOuters(toggle(outers, id))}>
-              {OUTER_LABELS[id]}
+          {catalog.of("outer").map((o) => (
+            <Chip key={o.id} small active={outers.includes(o.id)} onClick={() => setOuters(toggle(outers, o.id))}>
+              {o.name}
             </Chip>
           ))}
         </div>

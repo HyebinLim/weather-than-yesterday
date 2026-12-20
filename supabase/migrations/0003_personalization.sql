@@ -19,18 +19,29 @@ alter table public.outfit_feedback_logs
   add column if not exists worn_outer text;   -- 아우터 id 또는 'none'
 
 -- 아우터 따뜻한 순서 (catalog.ts 의 OUTERS 범위와 맞춤)
+-- 이후 마이그레이션(0005, 0006)이 더 새 버전을 만들었으면 건드리지 않는다 (다시 실행해도 안전하게)
+do $guard$ begin
+  if not exists (select 1 from pg_proc where proname = 'outer_warmth' and pronamespace = 'public'::regnamespace) then
+    execute $f$
 create or replace function public.outer_warmth(p_id text)
 returns int language sql immutable as $$
   select coalesce(array_position(
     array['none','cardigan','jacket_trench','fleece','light_padding','wool_coat','short_padding','long_padding'],
     coalesce(p_id, 'none')), 1)
 $$;
+    $f$;
+  end if;
+end $guard$;
 
 -- 피드백: p_worn_outer 가 null 이면 '추천대로 입었어'.
 -- 다르게 입었다면 추천보다 얇게/두껍게 입은 것과 느낌을 함께 보고 보정한다.
 --   더 얇게 입고 추웠다 → 당연한 결과라 그대로     | 더 얇게 입고 괜찮/더웠다 → +1 (더위를 타는 편)
 --   더 두껍게 입고 더웠다 → 당연한 결과라 그대로   | 더 두껍게 입고 괜찮/추웠다 → -1 (추위를 타는 편)
-drop function if exists public.submit_outfit_feedback(date, text);
+do $guard$ begin
+  if not exists (select 1 from pg_proc where proname = 'submit_outfit_feedback' and pronargs >= 4
+                 and pronamespace = 'public'::regnamespace) then
+    drop function if exists public.submit_outfit_feedback(date, text);
+    execute $f$
 create or replace function public.submit_outfit_feedback(p_date date, p_feedback text, p_worn_outer text default null)
 returns double precision language plpgsql security invoker as $$
 declare
@@ -80,8 +91,11 @@ begin
 
   return v_offset;
 end $$;
+    $f$;
+    grant execute on function public.submit_outfit_feedback(date, text, text) to authenticated;
+  end if;
+end $guard$;
 
-grant execute on function public.submit_outfit_feedback(date, text, text) to authenticated;
 grant execute on function public.outer_warmth(text) to authenticated;
 
 -- ── 3) 푸시 알림 구독 ────────────────────────────────────────────────

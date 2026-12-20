@@ -2,17 +2,19 @@
  * 개인화 옷차림 추천 엔진 (순수 함수 — 서버/클라이언트/테스트 어디서나 동작)
  *
  * 1) 외출 시간대별 체감온도 + (추위 성향 보정 + 학습 보정 temp_offset) = 개인 체감온도
- * 2) 더 추운 시간대를 기준으로 슬롯(아우터/상의/하의/신발)마다 후보를 점수화
+ * 2) 더 추운 시간대를 기준으로 슬롯마다 후보를 점수화 (카탈로그는 DB clothing_items)
+ *    하의는 '상의 + 바지/치마' 와 '원피스' 중 점수가 좋은 쪽. 치마·원피스면 날씨에 맞는 스타킹을 같이 고른다
  * 3) 소거법: 보유하지 않은 아우터, '나 이거 없어'로 제외한 아이템은 후보에서 제거
  * 3-1) 입은 옷으로 학습: 자주 입는 옷은 조금 먼저, 옷마다 학습된 따뜻함 보정만큼 적정 온도를 옮긴다
  * 3-2) 바깥에 있는 시간: 오래 있을수록 더 춥게(더울 땐 더 덥게), 잠깐이면 덜 춥게 본다
+ * 3-3) 다양하게: 점수가 거의 같은 옷들은 날짜마다 돌아가며 추천 (같은 날엔 같은 추천)
  * 4) 예외 규칙: 비/눈 → 방수 신발·어두운 하의, 강풍 → 방풍 아우터, 기온차 8°C↑ → 레이어링
  */
 import type { ColdSensitivity, ItemStats, OuterId, OutdoorTime, Style } from "@/lib/types";
 import { SENSITIVITY_OFFSET } from "@/lib/types";
 import { round1 } from "@/lib/weather/feelsLike";
 import { isRainy, isSnowy, WIND_STRONG, type WindowSummary } from "@/lib/weather/summary";
-import { BOTTOMS, EXTRAS, OUTERS, SHOES, TOPS, type CatalogItem, type Slot } from "./catalog";
+import { BUILTIN_CATALOG, type Catalog, type CatalogItem, type Slot } from "./catalog";
 
 export interface EngineProfile {
   cold_sensitivity: ColdSensitivity;
@@ -22,6 +24,14 @@ export interface EngineProfile {
   excluded_items: string[];
   outdoor_time?: OutdoorTime;
   item_stats?: ItemStats;
+  /** 원피스·치마도 추천받기 */
+  skirt_ok?: boolean;
+}
+
+export interface EngineOptions {
+  catalog?: Catalog;
+  /** 날짜 등 — 비슷한 후보 중 무엇을 고를지 날마다 바꾸는 씨앗. 없으면 항상 같은 결과 */
+  seed?: string;
 }
 
 export interface RecItem {
@@ -41,8 +51,11 @@ export interface OutfitRecommendation {
   gap: number;
   flags: { rain: boolean; snow: boolean; windy: boolean };
   outer: RecItem | null;
+  /** 상의 또는 원피스(slot: "onepiece" — 이때 bottom 은 null) */
   top: RecItem | null;
   bottom: RecItem | null;
+  /** 치마·원피스일 때 스타킹 (맨다리면 null) */
+  legwear?: RecItem | null;
   shoes: RecItem | null;
   extras: RecItem[];
   notes: string[];
@@ -50,6 +63,8 @@ export interface OutfitRecommendation {
 
 export const LAYERING_GAP = 8;
 export const NO_OUTER_ABOVE = 23;
+/** 이 온도(개인 체감) 이상이면 치마·원피스에 스타킹 없이 */
+export const BARE_LEGS_ABOVE = 24;
 
 interface PickOptions {
   temp: number;
@@ -57,13 +72,30 @@ interface PickOptions {
   excluded: Set<string>;
   penalty?: (item: CatalogItem) => number;
   stats?: ItemStats;
+  seed?: string;
 }
 
 /** 자주 입은 옷 가산점 (최대 1.5점 — 온도가 1°C 안팎으로 비슷할 때만 순서를 바꾸는 정도) */
 export const familiarBonus = (n: number) => Math.min(n, 5) * 0.3;
 
+/** 날짜+옷 id 로 0 ~ 0.8 사이 고정 난수 — 비슷한 후보끼리 날마다 순서가 바뀐다 */
+export function dayJitter(seed: string | undefined, id: string): number {
+  if (!seed) return 0;
+  let h = 2166136261;
+  for (const c of seed + "|" + id) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return (h % 1000) / 1250;
+}
+
+/** 날짜+이름 으로 0~99 고정 값 — 씨앗이 없으면 100 (테스트에선 늘 '아님') */
+export function dayPercent(seed: string | undefined, name: string): number {
+  if (!seed) return 100;
+  let h = 2166136261;
+  for (const c of seed + "#" + name) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return h % 100;
+}
+
 /** 점수가 낮을수록 좋음. 범위 밖이면 거리만큼 벌점(너무 얇은 쪽은 더 큰 벌점). */
-export function scoreItem(item: CatalogItem, { temp, styles, penalty, stats }: Omit<PickOptions, "excluded">): number {
+export function scoreItem(item: CatalogItem, { temp, styles, penalty, stats, seed }: Omit<PickOptions, "excluded">): number {
   const st = stats?.[item.id];
   const shift = st?.shift ?? 0; // +면 '내 것은 더 얇다' → 더 따뜻한 날에 맞는 옷
   const [min, max] = [item.range[0] + shift, item.range[1] + shift];
@@ -73,22 +105,20 @@ export function scoreItem(item: CatalogItem, { temp, styles, penalty, stats }: O
   else score = Math.abs(temp - (min + max) / 2) * 0.1;
 
   if (styles.length > 0 && item.styles.length > 0 && !item.styles.some((s) => styles.includes(s))) score += 4;
-  return score + (penalty?.(item) ?? 0) - familiarBonus(st?.n ?? 0);
+  return score + (penalty?.(item) ?? 0) - familiarBonus(st?.n ?? 0) + dayJitter(seed, item.id);
 }
 
-export function pickBest(items: CatalogItem[], opts: PickOptions): CatalogItem | null {
-  let best: CatalogItem | null = null;
-  let bestScore = Infinity;
+export function bestOf(items: CatalogItem[], opts: PickOptions): { item: CatalogItem; score: number } | null {
+  let best: { item: CatalogItem; score: number } | null = null;
   for (const it of items) {
     if (opts.excluded.has(it.id)) continue; // 소거법
-    const s = scoreItem(it, opts);
-    if (s < bestScore) {
-      bestScore = s;
-      best = it;
-    }
+    const score = scoreItem(it, opts);
+    if (!best || score < best.score) best = { item: it, score };
   }
   return best;
 }
+
+export const pickBest = (items: CatalogItem[], opts: PickOptions) => bestOf(items, opts)?.item ?? null;
 
 const toRec = (it: CatalogItem, reason?: string, name = it.name): RecItem => ({
   id: it.id,
@@ -108,9 +138,12 @@ export function outdoorOffset(t: OutdoorTime | undefined, feels: number): number
 export function recommendOutfit(
   windows: (WindowSummary | null)[],
   profile: EngineProfile,
+  opts: EngineOptions = {},
 ): OutfitRecommendation | null {
   const ws = windows.filter((w): w is WindowSummary => !!w);
   if (ws.length === 0) return null;
+  const catalog = opts.catalog ?? BUILTIN_CATALOG;
+  const seed = opts.seed;
 
   const personalOffset = SENSITIVITY_OFFSET[profile.cold_sensitivity] + profile.temp_offset;
   const personal = ws.map((w) => {
@@ -131,19 +164,18 @@ export function recommendOutfit(
   const excluded = new Set(profile.excluded_items);
   const stats = profile.item_stats ?? {};
   const styles = profile.styles;
+  const skirtOk = !!profile.skirt_ok;
+  const base = { styles, excluded, stats, seed };
   const notes: string[] = [];
 
   // ── 아우터 ───────────────────────────────────────────────
   let outer: RecItem | null = null;
   if (cold < NO_OUTER_ABOVE) {
-    const owned = profile.owned_outers.length
-      ? OUTERS.filter((o) => profile.owned_outers.includes(o.id as OuterId))
-      : OUTERS;
+    const all = catalog.of("outer");
+    const owned = profile.owned_outers.length ? all.filter((o) => profile.owned_outers.includes(o.id)) : all;
     const best = pickBest(owned, {
+      ...base,
       temp: cold,
-      styles,
-      excluded,
-      stats,
       penalty: (o) => (windy && !o.windproof ? 5 : 0),
     });
     if (best) {
@@ -162,25 +194,55 @@ export function recommendOutfit(
     }
   }
 
-  // ── 상의 (레이어링이면 따뜻한 시간대 쪽으로 가볍게) ─────────
-  const topTemp = layering ? (cold + warm) / 2 : cold;
-  const topItem = pickBest(TOPS, { temp: topTemp, styles, excluded, stats });
-  const top = topItem ? toRec(topItem, layering ? "겉옷을 벗어도 괜찮은 두께" : undefined) : null;
+  // ── 스타킹: 치마·원피스면 날씨에 맞는 것 (따뜻하면 맨다리) ──────────
+  const bare = cold >= BARE_LEGS_ABOVE;
+  const legChoice = bare ? null : bestOf(catalog.of("legwear"), { ...base, temp: cold });
+  const legOk = bare || (!!legChoice && legChoice.score < 3);
+  const wetPenalty = (i: CatalogItem) => (wet && i.avoidWhenWet ? 6 : 0);
 
-  // ── 하의 (비/눈 → 어두운 색 우선) ──────────────────────────
-  const bottomItem = pickBest(BOTTOMS, { temp: cold, styles, excluded, stats });
-  const bottom = bottomItem
-    ? wet
-      ? toRec(bottomItem, "젖어도 티 덜 나는 어두운 색", `어두운 색 ${bottomItem.name}`)
-      : toRec(bottomItem)
-    : null;
+  // ── 상의 + 하의  /  상의 + 치마  /  원피스 ──────────────────────
+  // '원피스·치마도 입어요'를 켠 사람은 날짜마다 정해지는 '치마 데이'(약 45%, 아주 추운 날 25%)에 치마나 원피스
+  const topTemp = layering ? (cold + warm) / 2 : cold;
+  const topPick = bestOf(catalog.of("top"), { ...base, temp: topTemp });
+  const skirtPick = bestOf(
+    catalog.of("bottom").filter((b) => b.needsLegwear),
+    { ...base, temp: cold, penalty: wetPenalty },
+  );
+  const onePick = bestOf(catalog.of("onepiece"), { ...base, temp: cold, penalty: wetPenalty });
+  const fits = (x: { score: number } | null) => !!x && x.score < 3;
+  const skirtDay =
+    skirtOk && legOk && (fits(skirtPick) || fits(onePick)) && dayPercent(seed, "skirt-day") < (cold < -5 ? 25 : 45);
+  const wantDress = fits(onePick) && (!fits(skirtPick) || dayPercent(seed, "dress-or-skirt") < 50);
+
+  let top: RecItem | null = null;
+  let bottom: RecItem | null = null;
+  let needsLeg = false;
+  const topReason = layering ? "겉옷을 벗어도 괜찮은 두께" : undefined;
+  if (skirtDay && wantDress) {
+    top = toRec(onePick!.item, topReason);
+    needsLeg = !!onePick!.item.needsLegwear;
+  } else {
+    top = topPick ? toRec(topPick.item, topReason) : null;
+    const b = skirtDay
+      ? skirtPick!.item
+      : pickBest(
+          catalog.of("bottom").filter((x) => !x.needsLegwear),
+          { ...base, temp: cold, penalty: wetPenalty },
+        );
+    if (b) {
+      needsLeg = !!b.needsLegwear;
+      bottom = wet && !b.needsLegwear ? toRec(b, "젖어도 티 덜 나는 어두운 색", `어두운 색 ${b.name}`) : toRec(b);
+    }
+  }
+  const legwear =
+    needsLeg && legChoice
+      ? toRec(legChoice.item, cold < 0 ? "영하라 두툼하게" : undefined)
+      : null;
 
   // ── 신발 (비/눈 → 방수 신발 우선) ──────────────────────────
-  const shoesItem = pickBest(SHOES, {
-    stats,
+  const shoesItem = pickBest(catalog.of("shoes"), {
+    ...base,
     temp: cold,
-    styles,
-    excluded,
     penalty: (s) => {
       if (wet) {
         if (!s.waterproof) return 20; // 방수 아닌 신발은 사실상 소거
@@ -197,21 +259,31 @@ export function recommendOutfit(
       )
     : null;
 
-  // ── 챙길 것 ─────────────────────────────────────────────
+  // ── 챙길 것 (카탈로그의 rule 로 판단) ──────────────────────
   const extras: RecItem[] = [];
-  const addExtra = (key: keyof typeof EXTRAS, reason?: string) => {
-    const it = EXTRAS[key];
-    if (!excluded.has(it.id)) extras.push(toRec(it, reason));
-  };
-  if (wet || maxPop >= 60) addExtra("umbrella", snow ? "눈 예보" : `강수확률 ${maxPop}%`);
-  else if (maxPop >= 30) addExtra("folding_umbrella", `강수확률 ${maxPop}%`);
-  if (cold <= 4) addExtra("heat_inner");
-  if (cold <= 5) addExtra("scarf", windy ? "바람이 목으로 들어와요" : undefined);
-  if (cold <= 0) addExtra("gloves");
-  if (cold <= -5) addExtra("beanie");
-  if (cold <= -8) addExtra("hot_pack");
-  if (warm >= 27) addExtra("sunscreen");
-  if (layering && !outer) addExtra("light_layer", `기온 차 ${Math.round(gap)}°C`);
+  const willRain = wet || maxPop >= 60;
+  for (const it of catalog.of("extra")) {
+    if (excluded.has(it.id)) continue;
+    const [lo, hi] = it.range;
+    switch (it.rule) {
+      case "rain":
+        if (willRain) extras.push(toRec(it, snow ? "눈 예보" : `강수확률 ${maxPop}%`));
+        break;
+      case "maybe_rain":
+        if (!willRain && maxPop >= 30) extras.push(toRec(it, `강수확률 ${maxPop}%`));
+        break;
+      case "cold":
+        if (cold >= lo && cold <= hi)
+          extras.push(toRec(it, it.id === "extra_scarf" && windy ? "바람이 목으로 들어와요" : undefined));
+        break;
+      case "hot":
+        if (warm >= lo && warm <= hi) extras.push(toRec(it));
+        break;
+      case "layering":
+        if (layering && !outer) extras.push(toRec(it, `기온 차 ${Math.round(gap)}°C`));
+        break;
+    }
+  }
 
   // ── 안내 문구 ───────────────────────────────────────────
   if (snow) notes.push("눈 예보 — 방수·미끄럼 방지 신발과 어두운 하의를 우선했어요.");
@@ -234,15 +306,16 @@ export function recommendOutfit(
     outer,
     top,
     bottom,
+    legwear,
     shoes,
     extras,
     notes,
   };
 }
 
-/** 피드백 카드/로그용 한 줄 요약: "울코트 · 도톰한 니트 · 슬랙스 · 로퍼·구두" */
-export function outfitOneLiner(r: Pick<OutfitRecommendation, "outer" | "top" | "bottom" | "shoes">): string {
-  return [r.outer, r.top, r.bottom, r.shoes]
+/** 피드백 카드/로그용 한 줄 요약: "울코트 · 니트 원피스 · 검정 기모 스타킹 · 롱부츠" */
+export function outfitOneLiner(r: Pick<OutfitRecommendation, "outer" | "top" | "bottom" | "shoes" | "legwear">): string {
+  return [r.outer, r.top, r.bottom, r.legwear, r.shoes]
     .filter((x): x is RecItem => !!x)
     .map((x) => x.name)
     .join(" · ");

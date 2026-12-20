@@ -3,10 +3,11 @@ import { useState } from "react";
 import type { TodayResponse } from "@/lib/api-types";
 import type { OutfitRecommendation, RecItem } from "@/lib/recommend/engine";
 
-const SLOTS: { key: "outer" | "top" | "bottom" | "shoes"; label: string }[] = [
+const SLOTS: { key: "outer" | "top" | "bottom" | "legwear" | "shoes"; label: string }[] = [
   { key: "outer", label: "아우터" },
   { key: "top", label: "상의" },
   { key: "bottom", label: "하의" },
+  { key: "legwear", label: "스타킹" },
   { key: "shoes", label: "신발" },
 ];
 
@@ -62,7 +63,9 @@ export function OutfitCard({
               </li>
             );
           }
-          return <ItemRow key={key} label={label} item={item} onExclude={onExclude} />;
+          return (
+            <ItemRow key={key} label={item.slot === "onepiece" ? "원피스" : label} item={item} onExclude={onExclude} />
+          );
         })}
       </ul>
 
