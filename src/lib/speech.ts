@@ -16,6 +16,7 @@ export function normalizeForSpeech(text: string): string {
     .replace(/(^|[^\d])-(\d+)도/g, "$1영하 $2도")
     .replace(/(\d+(?:\.\d+)?)m\/s/g, "초속 $1미터")
     .replace(/(\d+)%/g, "$1퍼센트")
+    .replace(/\s*→\s*/g, ", ")
     .replace(/[·•]/g, ",")
     .replace(/\s+([.,!?])/g, "$1")
     .replace(/\s+/g, " ")

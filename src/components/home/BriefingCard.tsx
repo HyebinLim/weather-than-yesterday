@@ -33,15 +33,6 @@ function backgroundOf(cond: Condition, night: boolean, tone: Tone): string {
 
 const isNightHour = (h: number) => h >= 18 || h < 6;
 
-function slotIcon(cond: Condition, hour: number) {
-  const night = isNightHour(hour);
-  if (cond === "snow") return "🌨️";
-  if (cond === "rain") return "🌧️";
-  if (cond === "cloudy") return "☁️";
-  if (cond === "partly") return night ? "☁️" : "⛅";
-  return night ? "🌙" : "☀️";
-}
-
 export function BriefingCard({ data }: { data: TodayResponse }) {
   // 밤낮은 사용자 기기 시각 기준 (마운트 후 계산 — 서버 렌더와 어긋나지 않게)
   const [night, setNight] = useState(false);
@@ -79,22 +70,6 @@ export function BriefingCard({ data }: { data: TodayResponse }) {
       <p className="mt-3 text-[15px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgb(0_0_0/0.12)] [word-break:keep-all]">
         {n.body}
       </p>
-
-      {n.trend.length > 1 && (
-        <ol className="mt-4 flex justify-between rounded-2xl bg-white/15 px-2 py-2.5 backdrop-blur-sm" aria-label="시간대별 날씨 변화">
-          {n.trend.map((s) => (
-            <li key={s.hour} className="flex min-w-0 flex-1 flex-col items-center gap-0.5 text-xs">
-              <span className="text-white/75">{s.hour}시</span>
-              <span className="text-xl leading-none" aria-hidden>
-                {slotIcon(s.cond, s.hour)}
-              </span>
-              <span className="font-semibold tabular-nums">{s.temp}°</span>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      <p className="mt-3 text-xs tabular-nums text-white/80">{n.facts}</p>
     </section>
   );
 }
