@@ -1,4 +1,4 @@
-# Weather than Yesterday ⛅
+# 뭐입지 ⛅ (Weather than Yesterday)
 
 오늘 날씨를 **어제 같은 시간대**와 비교해서 체감 차이를 알려주고, 사진 없이 **적게 묻고 소거법으로 좁혀서** 옷차림을 추천하는 PWA.
 

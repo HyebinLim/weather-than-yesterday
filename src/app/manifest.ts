@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Weather than Yesterday",
-    short_name: "어제보다",
+    name: "뭐입지 – 어제보다 몇 도?",
+    short_name: "뭐입지",
     description: "어제 같은 시간대와 비교한 체감 날씨 + 개인화 옷차림 추천",
     start_url: "/",
     display: "standalone",

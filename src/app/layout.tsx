@@ -3,10 +3,10 @@ import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 
 export const metadata: Metadata = {
-  title: "Weather than Yesterday",
+  title: "뭐입지 – 어제보다 몇 도?",
   description: "어제보다 오늘, 체감 차이로 고르는 나만의 옷차림",
-  applicationName: "Weather than Yesterday",
-  appleWebApp: { capable: true, title: "어제보다", statusBarStyle: "default" },
+  applicationName: "뭐입지",
+  appleWebApp: { capable: true, title: "뭐입지", statusBarStyle: "default" },
   icons: { icon: "/icons/icon.svg", apple: "/icons/apple-touch-icon.png" },
 };
 

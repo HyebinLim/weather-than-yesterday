@@ -8,8 +8,8 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="mx-auto mb-4 grid size-16 place-items-center rounded-2xl bg-gradient-to-b from-blue-400 to-blue-600 text-3xl shadow-lg shadow-blue-500/30">
           ⛅
         </div>
-        <h1 className="text-2xl font-bold tracking-tight">Weather than Yesterday</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">어제보다 몇 도? 오늘 뭐 입지?</p>
+        <h1 className="text-2xl font-bold tracking-tight">뭐입지</h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">어제보다 몇 도 추운지 보고, 오늘 입을 옷을 골라 드려요</p>
       </div>
       {/* ?error= 는 요청 시점 값이라 Suspense 안에서 읽는다 (Cache Components) */}
       <Suspense fallback={<LoginForm />}>

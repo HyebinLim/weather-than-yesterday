@@ -94,7 +94,7 @@ export function Home() {
     <main className="space-y-4">
       <header className="flex items-center justify-between pt-1">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Weather than Yesterday</h1>
+          <h1 className="text-lg font-bold tracking-tight">뭐입지</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {data ? formatDate(data.date) : "\u00a0"}
             {data?.location.usedDefault && " · 위치 권한이 없어 서울 기준"}
