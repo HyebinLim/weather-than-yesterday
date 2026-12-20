@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useCatalog } from "@/lib/recommend/use-catalog";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { parseWindow } from "@/lib/time";
-import type { ColdSensitivity, ItemStats, OuterId, OutdoorTime, Style, UserProfile } from "@/lib/types";
+import type { ColdSensitivity, ItemStats, OutdoorTime, Style, UserProfile } from "@/lib/types";
+import { learnedStyles } from "@/lib/recommend/engine";
 import { PushToggle } from "./PushToggle";
 
 const SENSITIVITY: { id: ColdSensitivity; label: string; sub: string; emoji: string }[] = [
@@ -12,11 +13,7 @@ const SENSITIVITY: { id: ColdSensitivity; label: string; sub: string; emoji: str
   { id: "normal", label: "보통", sub: "보정 없음", emoji: "🙂" },
   { id: "hot", label: "더위 많이 탐", sub: "+2°C 보정", emoji: "🥵" },
 ];
-const STYLES: { id: Style; label: string; emoji: string }[] = [
-  { id: "office", label: "출근·오피스", emoji: "💼" },
-  { id: "casual", label: "캐주얼", emoji: "👟" },
-  { id: "sporty", label: "스포티", emoji: "🏃" },
-];
+const STYLE_LABEL: Record<Style, string> = { office: "💼 출근·오피스", casual: "👟 캐주얼", sporty: "🏃 스포티" };
 const OUTDOOR: { id: OutdoorTime; label: string; sub: string }[] = [
   { id: "10m", label: "10분 이하", sub: "차·실내" },
   { id: "30m", label: "30분", sub: "대중교통" },
@@ -39,8 +36,6 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
   const [loaded, setLoaded] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [sensitivity, setSensitivity] = useState<ColdSensitivity>("normal");
-  const [styles, setStyles] = useState<Style[]>([]);
-  const [outers, setOuters] = useState<OuterId[]>([]);
   const [skirtOk, setSkirtOk] = useState(false);
   const catalog = useCatalog();
   const ITEM_INDEX = catalog.byId;
@@ -65,9 +60,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       if (p) {
         if (mode === "onboarding" && p.onboarded_at) return router.replace("/");
         setSensitivity(p.cold_sensitivity);
-        setStyles(p.styles ?? []);
         setSkirtOk(!!p.skirt_ok);
-        setOuters(p.owned_outers ?? []);
         setOutdoor(p.outdoor_time ?? "30m");
         setItemStats(p.item_stats ?? {});
         setMorning(splitWindow(p.morning_window ?? DEFAULT_MORNING));
@@ -79,8 +72,6 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
     })();
   }, [supabase, router, mode]);
 
-  const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-
   async function save() {
     setError(null);
     const mw = `${morning[0]}-${morning[1]}`;
@@ -89,16 +80,13 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       const { start, end } = parseWindow(w);
       if (end <= start) return setError("외출 시간대는 시작이 끝보다 빨라야 해요.");
     }
-    if (styles.length === 0) return setError("평소 스타일을 하나 이상 골라 주세요.");
     if (!userId) return;
 
     setBusy(true);
     const { error } = await supabase.from("user_profiles").upsert({
       id: userId,
       cold_sensitivity: sensitivity,
-      styles,
       skirt_ok: skirtOk,
-      owned_outers: outers,
       outdoor_time: outdoor,
       morning_window: mw,
       evening_window: ew,
@@ -156,30 +144,31 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         </div>
       </Section>
 
-      <Section n={2} title="평소 스타일" hint="여러 개 골라도 돼요">
-        <div className="flex flex-wrap gap-2">
-          {STYLES.map((s) => (
-            <Chip key={s.id} active={styles.includes(s.id)} onClick={() => setStyles(toggle(styles, s.id))}>
-              {s.emoji} {s.label}
-            </Chip>
+      <Section n={2} title="원피스·치마도 입나요?">
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { v: true, label: "👗 네, 입어요", sub: "날씨에 맞는 스타킹까지" },
+            { v: false, label: "👖 바지만 입어요", sub: "치마는 추천 안 해요" },
+          ].map((o) => (
+            <button
+              key={String(o.v)}
+              type="button"
+              onClick={() => setSkirtOk(o.v)}
+              aria-pressed={skirtOk === o.v}
+              className={`rounded-2xl border-2 px-2 py-2.5 text-center transition ${
+                skirtOk === o.v
+                  ? "border-blue-600 bg-blue-50 dark:bg-blue-500/15"
+                  : "border-transparent bg-slate-100 dark:bg-slate-800"
+              }`}
+            >
+              <div className="text-sm font-semibold">{o.label}</div>
+              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{o.sub}</div>
+            </button>
           ))}
-          <Chip active={skirtOk} onClick={() => setSkirtOk(!skirtOk)}>
-            👗 원피스·치마도 입어요
-          </Chip>
         </div>
       </Section>
 
-      <Section n={3} title="갖고 있는 아우터" hint="가진 것 안에서만 추천해요">
-        <div className="flex flex-wrap gap-2">
-          {catalog.of("outer").map((o) => (
-            <Chip key={o.id} small active={outers.includes(o.id)} onClick={() => setOuters(toggle(outers, o.id))}>
-              {o.name}
-            </Chip>
-          ))}
-        </div>
-      </Section>
-
-      <Section n={4} title="한 번 나가면 바깥에 있는 시간" hint="이동·대기 포함">
+      <Section n={3} title="한 번 나가면 바깥에 있는 시간" hint="이동·대기 포함">
         <div className="grid grid-cols-4 gap-2">
           {OUTDOOR.map((c) => (
             <button
@@ -200,7 +189,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         </div>
       </Section>
 
-      <Section n={5} title="주 외출 시간대">
+      <Section n={4} title="주 외출 시간대">
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-2xl bg-slate-100 dark:bg-slate-800 px-3 py-2">
             <div className="text-xs text-slate-500 dark:text-slate-400">🌅 출근(오전)</div>
@@ -228,13 +217,13 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       </Section>
 
       {mode === "edit" && (
-        <Section n={6} title="알림">
+        <Section n={5} title="알림">
           <PushToggle />
         </Section>
       )}
 
       {mode === "edit" && (
-        <Section n={7} title="학습된 개인화">
+        <Section n={6} title="학습된 개인화">
           <div className="flex items-center justify-between text-sm">
             <span>
               피드백 보정값{" "}
@@ -248,6 +237,15 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
                 초기화
               </button>
             )}
+          </div>
+          <div className="mt-3 flex items-baseline justify-between gap-2 text-sm">
+            <span className="text-slate-500 dark:text-slate-400">자주 입는 스타일</span>
+            <span className="text-right">
+              {(() => {
+                const ls = learnedStyles(itemStats, catalog);
+                return ls ? ls.map((s) => STYLE_LABEL[s]).join(" · ") : <span className="text-slate-400">입은 옷이 쌓이면 알아서 파악해요</span>;
+              })()}
+            </span>
           </div>
           <div className="mt-3 text-sm text-slate-500 dark:text-slate-400">앱이 알게 된 내 옷</div>
           {Object.keys(itemStats).length === 0 ? (
@@ -326,31 +324,6 @@ function Section({ n, title, hint, children }: { n: number; title: string; hint?
       </h2>
       {children}
     </section>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  small,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  small?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`rounded-full ${small ? "px-3 py-1.5" : "px-4 py-2"} text-sm font-medium transition ${
-        active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 

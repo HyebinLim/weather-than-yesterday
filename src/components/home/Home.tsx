@@ -122,7 +122,6 @@ export function Home() {
           {data.pendingFeedback && <FeedbackCard
               key={data.pendingFeedback.date}
               pending={data.pendingFeedback}
-              ownedOuters={data.profile.owned_outers}
               itemStats={data.profile.item_stats}
               skirtOk={data.profile.skirt_ok}
               onSubmit={sendFeedback}

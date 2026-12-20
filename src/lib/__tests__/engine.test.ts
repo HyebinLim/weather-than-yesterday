@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { recommendOutfit, type EngineProfile } from "@/lib/recommend/engine";
+import { learnedStyles, recommendOutfit, type EngineProfile } from "@/lib/recommend/engine";
+import { BUILTIN_CATALOG } from "@/lib/recommend/catalog";
 import type { WindowSummary } from "@/lib/weather/summary";
 
 const win = (feels: number, extra: Partial<WindowSummary> = {}): WindowSummary => ({
@@ -8,7 +9,6 @@ const win = (feels: number, extra: Partial<WindowSummary> = {}): WindowSummary =
 const profile = (p: Partial<EngineProfile> = {}): EngineProfile => ({
   cold_sensitivity: "normal",
   styles: ["office"],
-  owned_outers: ["cardigan", "jacket_trench", "wool_coat", "long_padding", "fleece"],
   temp_offset: 0,
   excluded_items: [],
   ...p,
@@ -17,14 +17,28 @@ const profile = (p: Partial<EngineProfile> = {}): EngineProfile => ({
 describe("추천 엔진", () => {
   it("한파에는 롱패딩 + 목도리/장갑", () => {
     const r = recommendOutfit([win(-8), win(-6)], profile())!;
-    expect(r.outer?.id).toBe("long_padding");
+    expect(BUILTIN_CATALOG.byId[r.outer!.id].range[0]).toBeLessThanOrEqual(-8);
     expect(r.extras.map((e) => e.id)).toEqual(expect.arrayContaining(["extra_scarf", "extra_gloves"]));
   });
 
-  it("보유하지 않은 아우터는 추천하지 않는다", () => {
-    const r = recommendOutfit([win(-8)], profile({ owned_outers: ["wool_coat", "cardigan"] }))!;
-    expect(r.outer?.id).toBe("wool_coat");
-    expect(r.outer?.reason).toContain("한 겹 더");
+  it("아우터는 등록 없이 전체에서: 자주 입은 아우터가 우선, '나 이거 없어'로 뺀 건 제외", () => {
+    const first = recommendOutfit([win(2)], profile())!.outer!.id;
+    expect(first).not.toBe("wool_coat");
+    const worn = recommendOutfit([win(2)], profile({ item_stats: { wool_coat: { n: 5, shift: 0 } } }))!;
+    expect(worn.outer?.id).toBe("wool_coat");
+    const ex = recommendOutfit([win(2)], profile({ excluded_items: [first] }))!;
+    expect(ex.outer?.id).not.toBe(first);
+    // 예전에 등록한 아우터가 남아 있어도 더는 거르지 않는다
+    expect(recommendOutfit([win(2)], profile({ owned_outers: ["cardigan"] }))!.outer?.id).toBe(first);
+  });
+
+  it("스타일은 입은 옷에서 배운다: 기록이 적으면 기본(출근·캐주얼), 운동복을 자주 입으면 스포티", () => {
+    expect(learnedStyles({}, BUILTIN_CATALOG)).toBeNull();
+    expect(learnedStyles({ bottom_training: { n: 2, shift: 0 } }, BUILTIN_CATALOG)).toBeNull();
+    const sporty = { bottom_training: { n: 4, shift: 0 }, top_training: { n: 4, shift: 0 } };
+    expect(learnedStyles(sporty, BUILTIN_CATALOG)).toContain("sporty");
+    const office = { bottom_slacks: { n: 6, shift: 0 }, shoes_loafer: { n: 6, shift: 0 } };
+    expect(learnedStyles(office, BUILTIN_CATALOG)).not.toContain("sporty");
   });
 
   it("추위 많이 탐(-2) + 학습 보정이 기준 온도에 반영된다", () => {
@@ -54,10 +68,10 @@ describe("추천 엔진", () => {
   });
 
   it("강풍 → 방풍 아우터 우선 (플리스보다 자켓)", () => {
-    const calm = recommendOutfit([win(11)], profile({ owned_outers: ["fleece", "jacket_trench"] }))!;
-    const windy = recommendOutfit([win(11, { wind: 9 })], profile({ owned_outers: ["fleece", "jacket_trench"] }))!;
+    const calm = recommendOutfit([win(11)], profile())!;
+    const windy = recommendOutfit([win(11, { wind: 9 })], profile())!;
     expect(windy.flags.windy).toBe(true);
-    expect(windy.outer?.id).toBe("jacket_trench");
+    expect(BUILTIN_CATALOG.byId[windy.outer!.id].windproof).toBe(true);
     expect(calm.outer).not.toBeNull();
   });
 
@@ -94,9 +108,9 @@ describe("추천 엔진", () => {
   });
 
   it("입은 옷 학습: 내 울코트가 얇은 편이면(+3°) 2°C에선 더 따뜻한 걸", () => {
-    expect(recommendOutfit([win(2)], profile())!.outer?.id).toBe("wool_coat");
     const r = recommendOutfit([win(2)], profile({ item_stats: { wool_coat: { n: 3, shift: 3 } } }))!;
-    expect(r.outer?.id).toBe("long_padding");
+    expect(r.outer?.id).not.toBe("wool_coat");
+    expect(BUILTIN_CATALOG.byId[r.outer!.id].range[0]).toBeLessThan(0);
     const r2 = recommendOutfit([win(5)], profile({ item_stats: { wool_coat: { n: 3, shift: 3 } } }))!;
     expect(r2.outer).toMatchObject({ id: "wool_coat", reason: expect.stringContaining("얇은 편") });
   });

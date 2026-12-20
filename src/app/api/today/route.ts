@@ -143,7 +143,6 @@ export async function GET(req: NextRequest) {
     profile: {
       cold_sensitivity: profile.cold_sensitivity,
       temp_offset: profile.temp_offset,
-      owned_outers: profile.owned_outers ?? [],
       item_stats: profile.item_stats ?? {},
       skirt_ok: !!profile.skirt_ok,
     },

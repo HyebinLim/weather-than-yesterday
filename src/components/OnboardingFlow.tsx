@@ -8,7 +8,7 @@ const POINTS = [
   {
     icon: "🤝",
     title: "2주면 친해져요",
-    text: "퇴근 후 \u201c딱 맞았어 / 추웠어\u201d와 실제로 입은 옷을 한 번씩만 알려 주세요. 2주쯤 지나면 내 체질과 내 옷에 맞춰 추천해요.",
+    text: "퇴근 후 \u201c딱 맞았어 / 추웠어\u201d와 실제로 입은 옷을 한 번씩만 알려 주세요. 2주쯤 지나면 내 체질, 내 옷, 내 스타일에 맞춰 추천해요.",
   },
   { icon: "📸", title: "사진도, 옷장 등록도 필요 없어요", text: "알려 주신 옷만으로 조금씩 알아갈게요." },
 ];
@@ -65,7 +65,7 @@ export function OnboardingFlow() {
       <header className="mb-5 mt-2">
         <p className="text-sm font-medium text-blue-600 dark:text-blue-400">15초면 끝나요</p>
         <h1 className="mt-1 text-2xl font-bold leading-snug">
-          딱 5가지만 알려주세요.
+          딱 4가지만 알려주세요.
           <br />
           나머지는 매일 맞춰갈게요.
         </h1>

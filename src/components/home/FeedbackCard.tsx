@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { TodayResponse, WornSlot } from "@/lib/api-types";
 import type { Catalog, CatalogItem } from "@/lib/recommend/catalog";
 import { useCatalog } from "@/lib/recommend/use-catalog";
-import type { Feedback, ItemStats, OuterId } from "@/lib/types";
+import type { Feedback, ItemStats } from "@/lib/types";
 
 const OPTIONS: { id: Feedback; label: string; emoji: string }[] = [
   { id: "ok", label: "딱 맞았어", emoji: "👌" },
@@ -23,11 +23,14 @@ const OPTIONAL: WornSlot[] = ["outer", "bottom", "legwear"];
 /** 바꿔 입은 슬롯만: { outer: "fleece", top: "top_hoodie" } — 비어 있으면 추천대로 입은 것 */
 export type Worn = Partial<Record<WornSlot, string>>;
 
-/** 고를 수 있는 옷: main 은 바로 보이고, more 는 '더 보기'로 (등록 안 한 아우터, 평소 안 입는 치마·원피스) */
+/** 아우터 기본 목록: 입어 본 적 없는 사람에게 먼저 보여 줄 흔한 아우터 */
+const COMMON_OUTERS = ["cardigan", "jacket_trench", "fleece", "light_padding", "wool_coat", "short_padding", "long_padding"];
+
+/** 고를 수 있는 옷: main 은 바로 보이고, more 는 '더 보기'로 (덜 흔한 아우터, 평소 안 입는 치마·원피스) */
 function choicesFor(
   slot: WornSlot,
   catalog: Catalog,
-  ownedOuters: OuterId[],
+  current: string | null,
   stats: ItemStats,
   skirtOk: boolean,
 ): { main: string[]; more: string[] } {
@@ -39,10 +42,11 @@ function choicesFor(
   let main: CatalogItem[];
   let more: CatalogItem[] = [];
   if (slot === "outer") {
+    // 입어 본 아우터 + 흔한 아우터 + 지금 고른 것 → 바로 보이고, 나머지는 '더 보기'
     const all = catalog.of("outer");
-    const owned = all.filter((o) => ownedOuters.includes(o.id));
-    main = owned.length ? owned : all;
-    more = owned.length ? all.filter((o) => !ownedOuters.includes(o.id)) : [];
+    const front = (o: CatalogItem) => (stats[o.id]?.n ?? 0) > 0 || COMMON_OUTERS.includes(o.id) || o.id === current;
+    main = all.filter(front);
+    more = all.filter((o) => !front(o));
   } else if (slot === "top") {
     main = [...catalog.of("top"), ...(skirtOk ? catalog.of("onepiece") : [])];
     more = skirtOk ? [] : catalog.of("onepiece");
@@ -117,13 +121,11 @@ function SlotPicker({
 
 export function FeedbackCard({
   pending,
-  ownedOuters,
   itemStats,
   skirtOk,
   onSubmit,
 }: {
   pending: NonNullable<TodayResponse["pendingFeedback"]>;
-  ownedOuters: OuterId[];
   itemStats: ItemStats;
   skirtOk: boolean;
   onSubmit: (date: string, fb: Feedback, worn: Worn) => Promise<void>;
@@ -194,7 +196,7 @@ export function FeedbackCard({
                 </button>
                 {open === slot && (
                   <SlotPicker
-                    choices={choicesFor(slot, catalog, ownedOuters, itemStats, skirtOk)}
+                    choices={choicesFor(slot, catalog, cur, itemStats, skirtOk)}
                     current={cur}
                     nameOf={nameOf}
                     onPick={(id) => {

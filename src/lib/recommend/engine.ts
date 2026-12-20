@@ -18,8 +18,10 @@ import { BUILTIN_CATALOG, type Catalog, type CatalogItem, type Slot } from "./ca
 
 export interface EngineProfile {
   cold_sensitivity: ColdSensitivity;
-  styles: Style[];
-  owned_outers: OuterId[];
+  /** 예전 온보딩에서 고른 스타일(지금은 입은 옷으로 학습, 없으면 기본값) */
+  styles?: Style[];
+  /** 더는 추천에 쓰지 않음 (예전 데이터 호환용) */
+  owned_outers?: OuterId[];
   temp_offset: number;
   excluded_items: string[];
   outdoor_time?: OutdoorTime;
@@ -95,6 +97,29 @@ export function dayPercent(seed: string | undefined, name: string): number {
 }
 
 /** 점수가 낮을수록 좋음. 범위 밖이면 거리만큼 벌점(너무 얇은 쪽은 더 큰 벌점). */
+/** 처음(입은 옷 기록이 적을 때) 쓰는 기본 스타일: 출근·캐주얼. 운동복 위주 아이템은 학습되기 전엔 뒤로 */
+export const DEFAULT_STYLES: Style[] = ["office", "casual"];
+const STYLE_MIN_WEARS = 5; // 입은 옷 기록이 이만큼 쌓이면 스타일을 학습값으로
+const STYLE_MIN_SHARE = 0.2; // 입은 옷 중 이 비율 이상 나온 스타일만
+
+/**
+ * 입은 옷 기록(item_stats)에서 스타일을 배운다. 기록이 적으면 null.
+ * 예) 트레이닝 팬츠·운동화를 자주 입으면 'sporty'가 들어가 운동복 계열도 추천된다.
+ */
+export function learnedStyles(stats: ItemStats, catalog: Catalog): Style[] | null {
+  const weight: Partial<Record<Style, number>> = {};
+  let total = 0;
+  for (const [id, st] of Object.entries(stats)) {
+    const item = catalog.byId[id];
+    if (!item || item.styles.length === 0 || st.n <= 0) continue;
+    total += st.n;
+    for (const s of item.styles) weight[s] = (weight[s] ?? 0) + st.n;
+  }
+  if (total < STYLE_MIN_WEARS) return null;
+  const out = (Object.keys(weight) as Style[]).filter((s) => (weight[s] ?? 0) / total >= STYLE_MIN_SHARE);
+  return out.length ? out : null;
+}
+
 export function scoreItem(item: CatalogItem, { temp, styles, penalty, stats, seed }: Omit<PickOptions, "excluded">): number {
   const st = stats?.[item.id];
   const shift = st?.shift ?? 0; // +면 '내 것은 더 얇다' → 더 따뜻한 날에 맞는 옷
@@ -163,7 +188,8 @@ export function recommendOutfit(
 
   const excluded = new Set(profile.excluded_items);
   const stats = profile.item_stats ?? {};
-  const styles = profile.styles;
+  // 스타일: 입은 옷에서 배운 값 → (예전에 고른 값) → 기본값
+  const styles = learnedStyles(stats, catalog) ?? (profile.styles?.length ? profile.styles : DEFAULT_STYLES);
   const skirtOk = !!profile.skirt_ok;
   const base = { styles, excluded, stats, seed };
   const notes: string[] = [];
@@ -171,9 +197,8 @@ export function recommendOutfit(
   // ── 아우터 ───────────────────────────────────────────────
   let outer: RecItem | null = null;
   if (cold < NO_OUTER_ABOVE) {
-    const all = catalog.of("outer");
-    const owned = profile.owned_outers.length ? all.filter((o) => profile.owned_outers.includes(o.id)) : all;
-    const best = pickBest(owned, {
+    // 보유 아우터 등록은 없앴다: 전체에서 고르고, 자주 입은 아우터(item_stats)가 우선, 없는 건 '나 이거 없어'로 뺀다
+    const best = pickBest(catalog.of("outer"), {
       ...base,
       temp: cold,
       penalty: (o) => (windy && !o.windproof ? 5 : 0),
@@ -293,8 +318,6 @@ export function recommendOutfit(
   if (cold < 20 && (profile.outdoor_time === "1h" || profile.outdoor_time === "3h"))
     notes.push(`바깥에 ${profile.outdoor_time === "3h" ? "오래" : "꽤"} 계셔서 더 춥게 보고 골랐어요.`);
   if (cold < 20 && profile.outdoor_time === "10m") notes.push("밖에 잠깐만 계셔서 조금 가볍게 골랐어요.");
-  if (profile.owned_outers.length === 0 && cold < NO_OUTER_ABOVE)
-    notes.push("보유 아우터를 등록하면 가진 옷 안에서만 골라 드려요.");
 
   return {
     effectiveTemp: cold,
