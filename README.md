@@ -12,7 +12,7 @@ cp .env.example .env.local   # 값 채우기
 npm run dev
 ```
 
-1. [Supabase](https://supabase.com)에서 프로젝트를 만들고 **SQL Editor**에서 `supabase/migrations/0001_init.sql`을 실행.
+1. [Supabase](https://supabase.com)에서 프로젝트를 만들고 **SQL Editor**에서 `supabase/migrations/`의 파일을 번호 순서대로 실행 (`0001_init.sql` → `0002_grants.sql`). 0002가 없으면 로그인 후 `permission denied for table` 오류가 납니다.
 2. Project Settings → API에서 URL, anon(publishable) key, service role key를 `.env.local`에 입력.
 3. Authentication → URL Configuration의 Site URL을 배포 주소로 설정. 이메일 확인을 켜 두면 확인 메일의 링크가 `/auth/confirm`으로 들어옴.
 4. `KMA_SERVICE_KEY`에는 공공데이터포털 **일반 인증키**(단기예보·ASOS 시간자료 공용)를 입력.
