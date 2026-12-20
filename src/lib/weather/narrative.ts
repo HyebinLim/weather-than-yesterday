@@ -10,9 +10,20 @@ import { buildTrend, hourCondition, worst, type Condition } from "./trend";
 
 export type Tone = "freezing" | "cold" | "cool" | "mild" | "warm" | "hot";
 
+export interface Stat {
+  key: "feels" | "yesterday" | "wind" | "precip";
+  icon: string;
+  label: string;
+  value: string;
+  sub?: string;
+}
+
 export interface Narrative {
   headline: string;
   body: string;
+  /** 핵심 온도 한 문장 (음성 안내용 — 화면에선 카드로 보여 줌) */
+  keyLine: string;
+  stats: Stat[];
   tone: Tone;
   /** 카드 배경용: 남은 외출 시간대 중 가장 '궂은' 날씨 */
   condition: Condition;
@@ -74,9 +85,12 @@ export function buildNarrative(
   const pairs = today
     .map((t, i) => [t, yesterday[i]] as const)
     .filter((p): p is readonly [WindowSummary, WindowSummary] => !!p[0] && !!p[1]);
-  const feelsDiff = pairs.length
-    ? r(pairs.reduce((a, [t, y]) => a + (t.feels - y.feels), 0) / pairs.length)
-    : null;
+  // 헤드라인과 카드가 같은 숫자를 말하도록: 추운 날은 가장 추울 때끼리, 더운 날은 가장 더울 때끼리 비교
+  const hot = fMin >= 22;
+  const key = hot ? fMax : fMin;
+  const ys = pairs.map(([, y]) => y.feels);
+  const yKey = ys.length ? r(hot ? Math.max(...ys) : Math.min(...ys)) : null;
+  const feelsDiff = yKey === null ? null : key - yKey;
 
   // ── 헤드라인 ───────────────────────────────────────────
   let headline: string;
@@ -111,27 +125,67 @@ export function buildNarrative(
   }
   headline += ` ${emoji}`;
 
-  // ── 본문: 핵심 온도 하나 + 특이사항만 ──────────────────────
-  const s: string[] = [];
+  // ── 미니 카드: 체감 / 어제 이맘때 / 바람 / 비·눈 ─────────────────
   const am = ts.length > 1 ? r(ts[0].feels) : null;
   const pm = ts.length > 1 ? r(ts[ts.length - 1].feels) : null;
-  if (am !== null && pm !== null && Math.abs(pm - am) >= 8) {
-    s.push(`아침 체감 ${am}°C → 저녁 ${pm}°C, 벗기 쉽게 겹쳐 입으세요.`);
-  } else if (fMin >= 22) {
-    s.push(`가장 더울 때 체감 ${fMax}°C.`);
-  } else {
-    s.push(`가장 추울 때 체감 ${fMin}°C.`);
-  }
+  const bigGap = am !== null && pm !== null && Math.abs(pm - am) >= 8;
 
+  const stats: Stat[] = [
+    bigGap
+      ? { key: "feels", icon: "🌡️", label: "아침 → 저녁", value: `${am}° → ${pm}°` }
+      : { key: "feels", icon: "🌡️", label: hot ? "가장 더울 때" : "가장 추울 때", value: `${key}°`, sub: "체감" },
+    yKey === null
+      ? { key: "yesterday", icon: "🕒", label: "어제 이맘때", value: "–", sub: "기록 없음" }
+      : {
+          key: "yesterday",
+          icon: "🕒",
+          label: "어제 이맘때",
+          value: `${yKey}°`,
+          sub: key === yKey ? "같아요" : `오늘 ${key > yKey ? "+" : ""}${key - yKey}°`,
+        },
+    { key: "wind", icon: "💨", label: "바람", value: windWord(wind), sub: `${wind}m/s` },
+    {
+      key: "precip",
+      icon: snow || trend?.precip === "snow" ? "❄️" : "☂️",
+      label: "비·눈",
+      value: snow ? "눈" : rain ? "비" : trend?.precip === "snow" ? "눈" : trend?.precip === "rain" ? "비" : pop >= 30 ? `${pop}%` : "없음",
+      sub: pop > 0 ? `확률 ${pop}%` : undefined,
+    },
+  ];
+  // 값이 같으면 sub 중복 제거 (예: "30%" / "확률 30%")
+  if (stats[3].value === `${pop}%`) stats[3].sub = "확률";
+
+  // ── 본문: 특이사항 + 한마디 ────────────────────────────────
+  const keyLine = bigGap
+    ? `아침 체감 ${am}°C에서 저녁 ${pm}°C.`
+    : `가장 ${hot ? "더울" : "추울"} 때 체감 ${key}°C.`;
+  const s: string[] = [];
+  if (bigGap) s.push(`아침저녁 차이가 ${Math.abs(pm! - am!)}도라 벗기 쉽게 겹쳐 입으세요.`);
   if (trend?.sentence) s.push(trend.sentence);
   else if (snow) s.push("눈 소식이 있어요, 미끄럼 조심하세요.");
   else if (rain) s.push("비 소식이 있어요, 우산 챙기세요.");
-  else if (pop >= 30) s.push(`비 올 확률 ${pop}%, 작은 우산 하나 챙기세요.`);
+  else if (pop >= 30) s.push(`비 올 확률이 ${pop}%라 작은 우산 하나 챙기세요.`);
+  if (wind >= WIND_GALE) s.push("바람이 아주 세니 모자나 후드가 있으면 좋아요.");
+  else if (wind >= WIND_STRONG) s.push("바람이 세서 숫자보다 더 춥게 느껴져요.");
+  if (!bigGap) s.push(adviceOf(fMin, fMax));
 
-  if (wind >= WIND_GALE) s.push(`바람이 아주 세요(${wind}m/s).`);
-  else if (wind >= WIND_STRONG) s.push("바람이 세서 더 춥게 느껴져요.");
+  return { headline, body: s.join(" "), keyLine, stats, tone, condition, feelsDiff };
+}
 
-  return { headline, body: s.join(" "), tone, condition, feelsDiff };
+function windWord(w: number) {
+  if (w >= WIND_GALE) return "매우 강함";
+  if (w >= WIND_STRONG) return "강함";
+  if (w >= 4) return "보통";
+  return "약함";
+}
+
+function adviceOf(fMin: number, fMax: number) {
+  if (fMin <= -5) return "단단히 껴입고 나가세요.";
+  if (fMin <= 0) return "영하라서 따뜻하게 입고 나가세요.";
+  if (fMin <= 8) return "아직 쌀쌀하니 겉옷 꼭 챙기세요.";
+  if (fMin <= 16) return "가벼운 겉옷 하나 있으면 좋아요.";
+  if (fMax <= 26) return "가볍게 입고 나가기 좋은 날이에요.";
+  return "최대한 시원하게 입으세요.";
 }
 
 function cardCondition(

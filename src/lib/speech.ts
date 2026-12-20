@@ -25,7 +25,7 @@ export function normalizeForSpeech(text: string): string {
 
 export function speechText(n: Narrative, rec: OutfitRecommendation | null): string {
   // 헤드라인 끝엔 마침표가 없어서, 붙여 읽지 않도록 문장으로 끊어 준다
-  const parts = [`${n.headline.trim()}.`, n.body];
+  const parts = [`${n.headline.trim()}.`, n.keyLine, n.body];
   if (rec) {
     const wear = [rec.outer, rec.top, rec.bottom, rec.shoes].filter(Boolean).map((i) => i!.name.replace(/·/g, " "));
     if (wear.length) parts.push(`오늘은 ${wear.join(", ")} 차림을 추천해요.`);

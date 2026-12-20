@@ -70,6 +70,28 @@ export function BriefingCard({ data }: { data: TodayResponse }) {
       <p className="mt-3 text-[15px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgb(0_0_0/0.12)] [word-break:keep-all]">
         {n.body}
       </p>
+
+      <ul className="mt-4 grid grid-cols-4 gap-2" aria-label="오늘 날씨 요약">
+        {n.stats.map((st) => (
+          <li
+            key={st.key}
+            className="flex min-w-0 flex-col items-center rounded-2xl bg-white/15 px-0.5 py-2.5 text-center ring-1 ring-white/15 backdrop-blur-sm"
+          >
+            <span aria-hidden className="text-base leading-none">
+              {st.icon}
+            </span>
+            <span className="mt-1 whitespace-nowrap text-[11px] leading-tight text-white/80">{st.label}</span>
+            <span
+              className={`mt-1 whitespace-nowrap font-bold leading-none tabular-nums tracking-tight ${
+                st.value.length > 5 ? "text-[15px]" : "text-lg"
+              }`}
+            >
+              {st.value}
+            </span>
+            {st.sub && <span className="mt-1 text-[11px] leading-tight text-white/75 tabular-nums">{st.sub}</span>}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
