@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BOTTOMS, ITEM_INDEX, OUTER_LABELS, SHOES, TOPS } from "@/lib/recommend/catalog";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { parseWindow } from "@/lib/time";
-import type { ColdSensitivity, CommuteMode, OuterId, Style, UserProfile } from "@/lib/types";
+import type { ColdSensitivity, OuterId, OutdoorTime, Style, UserProfile } from "@/lib/types";
 import { PushToggle } from "./PushToggle";
 
 const SENSITIVITY: { id: ColdSensitivity; label: string; sub: string; emoji: string }[] = [
@@ -17,10 +17,11 @@ const STYLES: { id: Style; label: string; emoji: string }[] = [
   { id: "casual", label: "캐주얼", emoji: "👟" },
   { id: "sporty", label: "스포티", emoji: "🏃" },
 ];
-const COMMUTES: { id: CommuteMode; label: string; emoji: string }[] = [
-  { id: "walk", label: "주로 걸어서", emoji: "🚶" },
-  { id: "transit", label: "대중교통", emoji: "🚇" },
-  { id: "car", label: "자차", emoji: "🚗" },
+const OUTDOOR: { id: OutdoorTime; label: string; sub: string }[] = [
+  { id: "10m", label: "10분 이하", sub: "차·실내" },
+  { id: "30m", label: "30분", sub: "대중교통" },
+  { id: "1h", label: "1시간", sub: "걷기 많음" },
+  { id: "3h", label: "3시간+", sub: "야외 위주" },
 ];
 const WARDROBE = [
   { title: "상의", items: TOPS },
@@ -46,7 +47,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
   const [sensitivity, setSensitivity] = useState<ColdSensitivity>("normal");
   const [styles, setStyles] = useState<Style[]>([]);
   const [outers, setOuters] = useState<OuterId[]>([]);
-  const [commute, setCommute] = useState<CommuteMode>("transit");
+  const [outdoor, setOutdoor] = useState<OutdoorTime>("30m");
   const [ownedItems, setOwnedItems] = useState<string[]>([]);
   const [morning, setMorning] = useState<[string, string]>(splitWindow(DEFAULT_MORNING));
   const [evening, setEvening] = useState<[string, string]>(splitWindow(DEFAULT_EVENING));
@@ -69,7 +70,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         setSensitivity(p.cold_sensitivity);
         setStyles(p.styles ?? []);
         setOuters(p.owned_outers ?? []);
-        setCommute(p.commute_mode ?? "transit");
+        setOutdoor(p.outdoor_time ?? "30m");
         setOwnedItems(p.owned_items ?? []);
         setMorning(splitWindow(p.morning_window ?? DEFAULT_MORNING));
         setEvening(splitWindow(p.evening_window ?? DEFAULT_EVENING));
@@ -99,7 +100,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       cold_sensitivity: sensitivity,
       styles,
       owned_outers: outers,
-      commute_mode: commute,
+      outdoor_time: outdoor,
       ...(mode === "edit" ? { owned_items: ownedItems } : {}),
       morning_window: mw,
       evening_window: ew,
@@ -172,22 +173,22 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
         </div>
       </Section>
 
-      <Section n={4} title="출퇴근은 주로">
-        <div className="grid grid-cols-3 gap-2">
-          {COMMUTES.map((c) => (
+      <Section n={4} title="한 번 나가면 바깥에 있는 시간" hint="이동·대기 포함">
+        <div className="grid grid-cols-4 gap-2">
+          {OUTDOOR.map((c) => (
             <button
               key={c.id}
               type="button"
-              onClick={() => setCommute(c.id)}
-              aria-pressed={commute === c.id}
-              className={`rounded-2xl border-2 px-2 py-2.5 text-center text-sm font-semibold transition ${
-                commute === c.id
+              onClick={() => setOutdoor(c.id)}
+              aria-pressed={outdoor === c.id}
+              className={`rounded-2xl border-2 px-1 py-2.5 text-center transition ${
+                outdoor === c.id
                   ? "border-blue-600 bg-blue-50 dark:bg-blue-500/15"
                   : "border-transparent bg-slate-100 dark:bg-slate-800"
               }`}
             >
-              <div className="text-xl">{c.emoji}</div>
-              <div className="mt-0.5">{c.label}</div>
+              <div className="whitespace-nowrap text-sm font-semibold">{c.label}</div>
+              <div className="mt-0.5 whitespace-nowrap text-[11px] text-slate-500 dark:text-slate-400">{c.sub}</div>
             </button>
           ))}
         </div>

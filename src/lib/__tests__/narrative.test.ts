@@ -16,7 +16,7 @@ describe("문장 브리핑 (짧게)", () => {
     expect(n.stats.map((x) => [x.label, x.value, x.sub])).toEqual([
       ["가장 추울 때", "-5°", "체감"],
       ["어제 이맘때", "-9°", "오늘 +4°"],
-      ["바람", "약함", "1m/s"],
+      ["바람", "약함", "어제랑 비슷"],
       ["비·눈", "없음", undefined],
     ]);
     expect(n.tone).toBe("freezing");
@@ -26,7 +26,7 @@ describe("문장 브리핑 (짧게)", () => {
     const n = buildNarrative([w(0, -8, { wind: 8 })], [w(3, 1)], D)!;
     expect(n.headline).toBe("어제보다 9도 더 추워요, 바람까지 세요 💨");
     expect(n.body).toBe("바람이 세서 숫자보다 더 춥게 느껴져요. 단단히 껴입고 나가세요.");
-    expect(n.stats[2].value).toBe("강함");
+    expect(n.stats[2]).toMatchObject({ value: "강함", sub: "어제보다 셈" });
   });
 
   it("비 소식이 있으면 우산", () => {

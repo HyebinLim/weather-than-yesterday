@@ -73,12 +73,12 @@ describe("추천 엔진", () => {
     expect(r.top?.id).toBe("top_tee");
   });
 
-  it("이동 방식: 걸으면 더 춥게, 차면 덜 춥게, 더운 날 걸으면 더 덥게", () => {
-    expect(recommendOutfit([win(10)], profile({ commute_mode: "walk" }))!.effectiveTemp).toBe(9);
-    expect(recommendOutfit([win(10)], profile({ commute_mode: "car" }))!.effectiveTemp).toBe(12);
-    expect(recommendOutfit([win(10)], profile({ commute_mode: "transit" }))!.effectiveTemp).toBe(10);
-    expect(recommendOutfit([win(28)], profile({ commute_mode: "walk" }))!.effectiveTemp).toBe(29);
-    expect(recommendOutfit([win(28)], profile({ commute_mode: "car" }))!.effectiveTemp).toBe(28);
+  it("바깥에 있는 시간: 오래 있을수록 더 춥게, 잠깐이면 덜 춥게, 더운 날 오래 있으면 더 덥게", () => {
+    const t = (outdoor_time: EngineProfile["outdoor_time"], f: number) =>
+      recommendOutfit([win(f)], profile({ outdoor_time }))!.effectiveTemp;
+    expect([t("10m", 10), t("30m", 10), t("1h", 10), t("3h", 10)]).toEqual([12, 10, 9, 8]);
+    expect([t("10m", 28), t("1h", 28), t("3h", 28)]).toEqual([28, 29, 30]);
+    expect(t(undefined, 10)).toBe(10);
   });
 
   it("내 옷장: 등록한 슬롯은 그 안에서만, 비운 슬롯은 전체에서", () => {

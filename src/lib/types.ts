@@ -9,7 +9,8 @@ export type OuterId =
   | "short_padding"
   | "long_padding";
 export type Feedback = "ok" | "cold" | "hot";
-export type CommuteMode = "walk" | "transit" | "car";
+/** 한 번 나갈 때 바깥에 있는 시간 */
+export type OutdoorTime = "10m" | "30m" | "1h" | "3h";
 
 export interface UserProfile {
   id: string;
@@ -20,7 +21,7 @@ export interface UserProfile {
   evening_window: string;
   temp_offset: number;
   excluded_items: string[];
-  commute_mode: CommuteMode;
+  outdoor_time: OutdoorTime;
   /** 내 옷장: 상의·하의·신발 id. 슬롯에 하나라도 있으면 그 안에서만 추천 */
   owned_items: string[];
   lat: number | null;

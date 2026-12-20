@@ -64,10 +64,10 @@ export function SpeakButton({ narrative, rec }: { narrative: Narrative; rec: Out
       onClick={speaking ? stop : speak}
       aria-pressed={speaking}
       aria-label={speaking ? "읽기 멈추기" : "오늘 날씨와 옷차림 들려주기"}
-      className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/20 px-3 py-2 text-sm font-semibold backdrop-blur-sm transition hover:bg-white/30 active:scale-95"
+      title={speaking ? "멈추기" : "들려주기"}
+      className="grid size-10 shrink-0 place-items-center rounded-full bg-white/20 text-lg backdrop-blur-sm transition hover:bg-white/30 active:scale-95"
     >
-      <span aria-hidden>{speaking ? "■" : "🔊"}</span>
-      {speaking ? "그만" : "들려줘"}
+      <span aria-hidden>{speaking ? "⏹" : "🔊"}</span>
     </button>
   );
 }

@@ -143,7 +143,7 @@ export function buildNarrative(
           value: `${yKey}°`,
           sub: key === yKey ? "같아요" : `오늘 ${key > yKey ? "+" : ""}${key - yKey}°`,
         },
-    { key: "wind", icon: "💨", label: "바람", value: windWord(wind), sub: `${wind}m/s` },
+    { key: "wind", icon: "💨", label: "바람", value: windWord(wind), sub: windVsYesterday(wind, pairs) },
     {
       key: "precip",
       icon: snow || trend?.precip === "snow" ? "❄️" : "☂️",
@@ -177,6 +177,15 @@ function windWord(w: number) {
   if (w >= WIND_STRONG) return "강함";
   if (w >= 4) return "보통";
   return "약함";
+}
+
+/** 어제 같은 시간대와 최대 풍속 비교 (차이가 1.5m/s 이상일 때만 다르다고 말함) */
+function windVsYesterday(wind: number, pairs: readonly (readonly [WindowSummary, WindowSummary])[]) {
+  if (!pairs.length) return `${wind}m/s`;
+  const d = wind - Math.max(...pairs.map(([, y]) => y.wind));
+  if (d >= 1.5) return "어제보다 셈";
+  if (d <= -1.5) return "어제보다 잔잔";
+  return "어제랑 비슷";
 }
 
 function adviceOf(fMin: number, fMax: number) {
