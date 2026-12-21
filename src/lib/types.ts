@@ -1,7 +1,8 @@
 export type ColdSensitivity = "cold" | "normal" | "hot";
 export type Style = "office" | "casual" | "sporty";
 export type OuterId = string; // 카탈로그(DB)의 outer id
-export type ItemStats = Record<string, { n: number; shift: number }>;
+/** 옷마다 학습: n 입은 횟수, shift 따뜻함 보정, skip "오늘은 다른 걸로" 건너뛴 횟수 */
+export type ItemStats = Record<string, { n: number; shift: number; skip?: number }>;
 export type Feedback = "ok" | "cold" | "hot";
 /** 한 번 나갈 때 바깥에 있는 시간 */
 export type OutdoorTime = "10m" | "30m" | "1h" | "3h";

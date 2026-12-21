@@ -277,7 +277,7 @@ begin
       v_shift := greatest(-3, least(3, v_shift + case p_feedback when 'cold' then 0.5 when 'hot' then -0.5 else 0 end));
     end if;
     v_stats := jsonb_set(v_stats, array[v_id],
-      jsonb_build_object('n', coalesce((v_cur ->> 'n')::int, 0) + 1, 'shift', v_shift));
+      v_cur || jsonb_build_object('n', coalesce((v_cur ->> 'n')::int, 0) + 1, 'shift', v_shift));
   end loop;
 
   update public.user_profiles

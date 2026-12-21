@@ -75,10 +75,17 @@ export async function GET(req: NextRequest) {
   });
 
   const catalog = await loadCatalog(supabase);
+  // 오늘 '오늘은 다른 걸로' 바꾼 옷 (0007 전이면 컬럼이 없어 에러 → 무시)
+  const { data: swapRow } = await supabase
+    .from("outfit_feedback_logs")
+    .select("swaps")
+    .eq("user_id", user.id)
+    .eq("date", today)
+    .maybeSingle<{ swaps: Record<string, string> | null }>();
   const recommendation = recommendOutfit(
     windows.map((w) => w.today),
     profile,
-    { catalog, seed: today },
+    { catalog, seed: today, picks: swapRow?.swaps ?? undefined },
   );
 
   const kp = kstParts(now);
@@ -91,7 +98,8 @@ export async function GET(req: NextRequest) {
         user_id: user.id,
         date: today,
         effective_temp: recommendation.effectiveTemp,
-        recommended_outfit: recommendation,
+        // 대안 목록은 화면용이라 로그엔 남기지 않는다
+        recommended_outfit: { ...recommendation, alternatives: undefined },
       },
       // 퇴근 뒤엔 아침에 본 추천을 덮어쓰지 않는다 (피드백 대상이 바뀌지 않게)
       { onConflict: "user_id,date", ignoreDuplicates: eveningOver },

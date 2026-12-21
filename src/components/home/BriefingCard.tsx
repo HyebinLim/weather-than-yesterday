@@ -57,9 +57,9 @@ export function BriefingCard({ data }: { data: TodayResponse }) {
 
   return (
     <section
-      className={`relative isolate overflow-hidden rounded-3xl bg-gradient-to-br ${backgroundOf(n.condition, night, n.tone)} p-5 text-white shadow-lg shadow-slate-900/20 transition-colors duration-700`}
+      className={`relative isolate overflow-hidden rounded-3xl bg-gradient-to-br ${backgroundOf(n.condition, night, n.tone)} p-5 pb-16 text-white [text-shadow:0_1px_3px_rgba(15,23,42,.28)] shadow-lg shadow-slate-900/20 transition-colors duration-700`}
     >
-      <WeatherBackdrop condition={n.condition} night={night} />
+      <WeatherBackdrop condition={n.condition} night={night} tone={n.tone} />
 
       <div className="flex items-start justify-between gap-3">
         <h2 className="text-[22px] font-bold leading-snug [text-shadow:0_1px_8px_rgb(0_0_0/0.15)] [word-break:keep-all]">

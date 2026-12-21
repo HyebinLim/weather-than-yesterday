@@ -34,7 +34,12 @@ export interface EngineOptions {
   catalog?: Catalog;
   /** 날짜 등 — 비슷한 후보 중 무엇을 고를지 날마다 바꾸는 씨앗. 없으면 항상 같은 결과 */
   seed?: string;
+  /** 오늘 사용자가 직접 바꾼 옷 (swap_item) — 그 칸은 이 옷으로 고정 */
+  picks?: Partial<Record<SwapSlot, string>>;
 }
+
+/** '오늘은 다른 걸로' 바꿀 수 있는 칸 */
+export type SwapSlot = "outer" | "top" | "bottom" | "legwear" | "shoes";
 
 export interface RecItem {
   id: string;
@@ -59,6 +64,8 @@ export interface OutfitRecommendation {
   /** 치마·원피스일 때 스타킹 (맨다리면 null) */
   legwear?: RecItem | null;
   shoes: RecItem | null;
+  /** 칸마다 '오늘은 이걸로' 대안 (점수 순, 최대 4개) */
+  alternatives?: Partial<Record<SwapSlot, RecItem[]>>;
   extras: RecItem[];
   notes: string[];
 }
@@ -79,6 +86,13 @@ interface PickOptions {
 
 /** 자주 입은 옷 가산점 (최대 1.5점 — 온도가 1°C 안팎으로 비슷할 때만 순서를 바꾸는 정도) */
 export const familiarBonus = (n: number) => Math.min(n, 5) * 0.3;
+
+/**
+ * '오늘은 다른 걸로' 건너뛴 옷 벌점: 건너뛴 횟수에서 입은 횟수의 절반을 뺀 만큼 (최대 3점).
+ * 워커처럼 가끔 귀찮은 옷은 조금만 밀리고, 실제로 입으면 다시 올라온다.
+ */
+export const skipPenalty = (st?: { n: number; skip?: number }) =>
+  Math.min(3, Math.max(0, (st?.skip ?? 0) - (st?.n ?? 0) * 0.5) * 0.8);
 
 /** 날짜+옷 id 로 0 ~ 0.8 사이 고정 난수 — 비슷한 후보끼리 날마다 순서가 바뀐다 */
 export function dayJitter(seed: string | undefined, id: string): number {
@@ -130,7 +144,15 @@ export function scoreItem(item: CatalogItem, { temp, styles, penalty, stats, see
   else score = Math.abs(temp - (min + max) / 2) * 0.1;
 
   if (styles.length > 0 && item.styles.length > 0 && !item.styles.some((s) => styles.includes(s))) score += 4;
-  return score + (penalty?.(item) ?? 0) - familiarBonus(st?.n ?? 0) + dayJitter(seed, item.id);
+  return score + (penalty?.(item) ?? 0) - familiarBonus(st?.n ?? 0) + skipPenalty(st) + dayJitter(seed, item.id);
+}
+
+/** 후보를 점수 순으로 (제외한 것 빼고) */
+export function rankAll(items: CatalogItem[], opts: PickOptions): { item: CatalogItem; score: number }[] {
+  return items
+    .filter((it) => !opts.excluded.has(it.id))
+    .map((item) => ({ item, score: scoreItem(item, opts) }))
+    .sort((a, b) => a.score - b.score);
 }
 
 export function bestOf(items: CatalogItem[], opts: PickOptions): { item: CatalogItem; score: number } | null {
@@ -193,17 +215,32 @@ export function recommendOutfit(
   const skirtOk = !!profile.skirt_ok;
   const base = { styles, excluded, stats, seed };
   const notes: string[] = [];
+  const PICKED = "오늘 직접 고른 옷";
+  /** 오늘 직접 고른 옷 (그 칸에 맞는 종류이고 빼지 않은 것만) */
+  const picked = (slot: SwapSlot, kinds: Slot[]) => {
+    const id = opts.picks?.[slot];
+    const it = id ? catalog.byId[id] : undefined;
+    return it && kinds.includes(it.slot) && !excluded.has(it.id) ? it : null;
+  };
+  const alternatives: Partial<Record<SwapSlot, RecItem[]>> = {};
+  const altsOf = (ranked: { item: CatalogItem }[], chosen: string | undefined) =>
+    ranked.filter((x) => x.item.id !== chosen).slice(0, 4).map((x) => toRec(x.item));
 
   // ── 아우터 ───────────────────────────────────────────────
   let outer: RecItem | null = null;
-  if (cold < NO_OUTER_ABOVE) {
+  const pickedOuter = picked("outer", ["outer"]);
+  if (cold < NO_OUTER_ABOVE || pickedOuter) {
     // 보유 아우터 등록은 없앴다: 전체에서 고르고, 자주 입은 아우터(item_stats)가 우선, 없는 건 '나 이거 없어'로 뺀다
-    const best = pickBest(catalog.of("outer"), {
+    const ranked = rankAll(catalog.of("outer"), {
       ...base,
       temp: cold,
       penalty: (o) => (windy && !o.windproof ? 5 : 0),
     });
-    if (best) {
+    const best = pickedOuter ?? ranked[0]?.item ?? null;
+    alternatives.outer = altsOf(ranked, best?.id);
+    if (pickedOuter) {
+      outer = toRec(pickedOuter, PICKED);
+    } else if (best) {
       const reasons: string[] = [];
       if (windy && best.windproof) reasons.push("바람을 막아줘요");
       if (layering) reasons.push(`${Math.round(cold)}°C 시간대 대비, 따뜻할 땐 벗기`);
@@ -243,29 +280,60 @@ export function recommendOutfit(
   let bottom: RecItem | null = null;
   let needsLeg = false;
   const topReason = layering ? "겉옷을 벗어도 괜찮은 두께" : undefined;
-  if (skirtDay && wantDress) {
-    top = toRec(onePick!.item, topReason);
-    needsLeg = !!onePick!.item.needsLegwear;
+  const pickedTop = picked("top", ["top", "onepiece"]);
+  const pickedBottom = picked("bottom", ["bottom"]);
+  // 원피스 날인지: 오늘 고른 상의/하의가 있으면 그걸 따른다
+  const dress = pickedTop ? pickedTop.slot === "onepiece" : pickedBottom ? false : skirtDay && wantDress;
+  if (dress) {
+    const d = pickedTop ?? onePick!.item;
+    top = toRec(d, pickedTop ? PICKED : topReason);
+    needsLeg = !!d.needsLegwear;
   } else {
-    top = topPick ? toRec(topPick.item, topReason) : null;
-    const b = skirtDay
-      ? skirtPick!.item
-      : pickBest(
-          catalog.of("bottom").filter((x) => !x.needsLegwear),
-          { ...base, temp: cold, penalty: wetPenalty },
-        );
+    top = pickedTop ? toRec(pickedTop, PICKED) : topPick ? toRec(topPick.item, topReason) : null;
+    const b =
+      pickedBottom ??
+      (skirtDay && skirtPick
+        ? skirtPick.item
+        : pickBest(
+            catalog.of("bottom").filter((x) => !x.needsLegwear),
+            { ...base, temp: cold, penalty: wetPenalty },
+          ));
     if (b) {
       needsLeg = !!b.needsLegwear;
-      bottom = wet && !b.needsLegwear ? toRec(b, "젖어도 티 덜 나는 어두운 색", `어두운 색 ${b.name}`) : toRec(b);
+      bottom = pickedBottom
+        ? toRec(b, PICKED)
+        : wet && !b.needsLegwear
+          ? toRec(b, "젖어도 티 덜 나는 어두운 색", `어두운 색 ${b.name}`)
+          : toRec(b);
     }
   }
-  const legwear =
-    needsLeg && legChoice
-      ? toRec(legChoice.item, cold < 0 ? "영하라 두툼하게" : undefined)
-      : null;
+  const pickedLeg = picked("legwear", ["legwear"]);
+  const legItem = needsLeg ? (pickedLeg ?? legChoice?.item ?? null) : null;
+  const legwear = legItem
+    ? toRec(legItem, pickedLeg ? PICKED : cold < 0 ? "영하라 두툼하게" : undefined)
+    : null;
+
+  // 대안: 상의(치마·원피스를 입는 사람은 원피스도), 하의(바지 + 치마), 스타킹
+  alternatives.top = altsOf(
+    rankAll(
+      [...catalog.of("top"), ...(skirtOk ? catalog.of("onepiece") : [])],
+      { ...base, temp: topTemp, penalty: (i) => (i.slot === "onepiece" ? wetPenalty(i) + (legOk ? 0 : 5) : 0) },
+    ),
+    top?.id,
+  );
+  if (bottom) {
+    alternatives.bottom = altsOf(
+      rankAll(
+        catalog.of("bottom").filter((b) => skirtOk || !b.needsLegwear),
+        { ...base, temp: cold, penalty: (b) => wetPenalty(b) + (b.needsLegwear && !legOk ? 5 : 0) },
+      ),
+      bottom.id,
+    );
+  }
+  if (legwear) alternatives.legwear = altsOf(rankAll(catalog.of("legwear"), { ...base, temp: cold }), legwear.id);
 
   // ── 신발 (비/눈 → 방수 신발 우선) ──────────────────────────
-  const shoesItem = pickBest(catalog.of("shoes"), {
+  const shoesRanked = rankAll(catalog.of("shoes"), {
     ...base,
     temp: cold,
     penalty: (s) => {
@@ -277,12 +345,19 @@ export function recommendOutfit(
       return s.waterproof ? 3 : 0; // 맑은 날엔 일반 신발 우선
     },
   });
+  const pickedShoes = picked("shoes", ["shoes"]);
+  const shoesItem = pickedShoes ?? shoesRanked[0]?.item ?? null;
   const shoes = shoesItem
     ? toRec(
         shoesItem,
-        wet && shoesItem.waterproof ? (snow ? "눈길 미끄럼·젖음 방지" : "비에 젖지 않게") : undefined,
+        pickedShoes
+          ? PICKED
+          : wet && shoesItem.waterproof
+            ? (snow ? "눈길 미끄럼·젖음 방지" : "비에 젖지 않게")
+            : undefined,
       )
     : null;
+  alternatives.shoes = altsOf(shoesRanked, shoesItem?.id);
 
   // ── 챙길 것 (카탈로그의 rule 로 판단) ──────────────────────
   const extras: RecItem[] = [];
@@ -331,6 +406,7 @@ export function recommendOutfit(
     bottom,
     legwear,
     shoes,
+    alternatives,
     extras,
     notes,
   };

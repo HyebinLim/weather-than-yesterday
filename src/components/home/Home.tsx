@@ -8,6 +8,7 @@ import type { Feedback } from "@/lib/types";
 import { BriefingCard } from "./BriefingCard";
 import { FeedbackCard, type Worn } from "./FeedbackCard";
 import { OutfitCard } from "./OutfitCard";
+import type { RecItem, SwapSlot } from "@/lib/recommend/engine";
 
 type Coords = { lat: number; lon: number } | null;
 
@@ -66,6 +67,16 @@ export function Home() {
     const { error } = await supabaseBrowser().rpc("exclude_item", { p_item_id: itemId });
     if (error) flash("저장하지 못했어요. 다시 시도해 주세요.");
     else flash(`'${name}'은(는) 앞으로 추천하지 않을게요`);
+    await reload();
+  }
+
+  /** 오늘만 다른 옷으로 바꾸기: 화면에서 먼저 바꾸고, 저장 후 다시 추천(스타킹 등 연결된 칸도 맞춰짐) */
+  async function swapItem(slot: SwapSlot, from: RecItem, to: RecItem) {
+    if (!data) return;
+    setData((d) => (d && d.recommendation ? { ...d, recommendation: { ...d.recommendation, [slot]: { ...to, reason: "오늘 직접 고른 옷" } } } : d));
+    const { error } = await supabaseBrowser().rpc("swap_item", { p_date: data.date, p_slot: slot, p_from: from.id, p_to: to.id });
+    if (error) flash("저장하지 못했어요. 새 SQL(0007)을 실행했는지 확인해 주세요.");
+    else flash(`오늘은 ${to.name}${ro(to.name)} 바꿨어요. 자주 바꾸는 옷은 덜 추천할게요`);
     await reload();
   }
 
@@ -128,7 +139,7 @@ export function Home() {
             />}
           <BriefingCard data={data} />
           {data.recommendation ? (
-            <OutfitCard rec={data.recommendation} profile={data.profile} learnedDays={data.learnedDays} onExclude={excludeItem} />
+            <OutfitCard rec={data.recommendation} profile={data.profile} learnedDays={data.learnedDays} onExclude={excludeItem} onSwap={swapItem} />
           ) : (
             <div className="rounded-3xl bg-white dark:bg-slate-900 p-5 text-sm text-slate-500 dark:text-slate-400 shadow-sm">
               외출 시간대의 예보가 아직 없어요. 설정에서 시간대를 확인해 주세요.
@@ -144,6 +155,14 @@ export function Home() {
       )}
     </main>
   );
+}
+
+/** 받침에 맞는 조사 '로/으로' (받침 없거나 ㄹ이면 '로') */
+function ro(word: string): string {
+  const c = word.trim().charCodeAt(word.trim().length - 1);
+  if (c < 0xac00 || c > 0xd7a3) return "(으)로";
+  const jong = (c - 0xac00) % 28;
+  return jong === 0 || jong === 8 ? "로" : "으로";
 }
 
 function hideItem(rec: TodayResponse["recommendation"], id: string): TodayResponse["recommendation"] {

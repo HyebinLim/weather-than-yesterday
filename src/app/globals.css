@@ -65,3 +65,24 @@ body {
   .wty-rain, .wty-snow, .wty-drift, .wty-drift-slow, .wty-twinkle, .wty-sun { animation: none; }
   .wty-rain, .wty-snow { display: none; }
 }
+
+@keyframes wty-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes wty-ripple {
+  0% { transform: scale(0.3); opacity: 0.9; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+@keyframes wty-haze {
+  0% { transform: translateY(10px) scaleX(1); opacity: 0; }
+  40% { opacity: 0.8; }
+  100% { transform: translateY(-40px) scaleX(1.4); opacity: 0; }
+}
+.wty-spin { animation: wty-spin 60s linear infinite; }
+.wty-ripple { animation: wty-ripple 1.8s ease-out infinite; }
+.wty-haze { animation: wty-haze 3.6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wty-spin, .wty-ripple, .wty-haze { animation: none; }
+  .wty-ripple, .wty-haze { display: none; }
+}

@@ -93,11 +93,16 @@ const fb2 = fb.replace(
     "             and exists (select 1 from public.clothing_items where id = v_worn_outer and slot = 'outer')\n" +
     "           then owned_outers || v_worn_outer else owned_outers end\n",
 );
-if (!fb.includes("'legwear'") || fb2 === fb) throw new Error("feedback function patch failed");
+// '오늘은 다른 걸로' 건너뛴 횟수(skip)는 입어도 지우지 않는다 (0007)
+const fb3 = fb2.replace(
+  "      jsonb_build_object('n', coalesce((v_cur ->> 'n')::int, 0) + 1, 'shift', v_shift));",
+  "      v_cur || jsonb_build_object('n', coalesce((v_cur ->> 'n')::int, 0) + 1, 'shift', v_shift));",
+);
+if (!fb.includes("'legwear'") || fb2 === fb || fb3 === fb2) throw new Error("feedback function patch failed");
 
 fs.writeFileSync(
   new URL("../supabase/migrations/0006_clothing_catalog.sql", import.meta.url),
-  sql + "\n-- 피드백: 추천된 스타킹도 '입은 옷'으로 기록, 입은 아우터는 '갖고 있는 아우터'에 추가\n" + fb2 + "grant execute on function public.submit_outfit_feedback(date, text, text, jsonb) to authenticated;\n",
+  sql + "\n-- 피드백: 추천된 스타킹도 '입은 옷'으로 기록, 입은 아우터는 '갖고 있는 아우터'에 추가\n" + fb3 + "grant execute on function public.submit_outfit_feedback(date, text, text, jsonb) to authenticated;\n",
 );
 console.log(`wrote 0006_clothing_catalog.sql (${rows.length} items)`);
 

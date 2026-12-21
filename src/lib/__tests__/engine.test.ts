@@ -32,6 +32,41 @@ describe("추천 엔진", () => {
     expect(recommendOutfit([win(2)], profile({ owned_outers: ["cardigan"] }))!.outer?.id).toBe(first);
   });
 
+  it("오늘은 다른 걸로: 고른 옷으로 고정되고, 대안엔 지금 옷·뺀 옷이 없다", () => {
+    const r = recommendOutfit([win(5)], profile(), { seed: "2026-12-21" })!;
+    for (const slot of ["outer", "top", "bottom", "shoes"] as const) {
+      const alts = r.alternatives?.[slot] ?? [];
+      expect(alts.length).toBeGreaterThan(0);
+      expect(alts.map((a) => a.id)).not.toContain(r[slot]!.id);
+    }
+    const alt = r.alternatives!.shoes![0].id;
+    const r2 = recommendOutfit([win(5)], profile(), { seed: "2026-12-21", picks: { shoes: alt } })!;
+    expect(r2.shoes).toMatchObject({ id: alt, reason: "오늘 직접 고른 옷" });
+    expect(r2.top!.id).toBe(r.top!.id); // 다른 칸은 그대로
+    // 뺀 옷은 골라도 무시
+    const r3 = recommendOutfit([win(5)], profile({ excluded_items: [alt] }), { picks: { shoes: alt } })!;
+    expect(r3.shoes!.id).not.toBe(alt);
+    expect(r3.alternatives!.shoes!.map((a) => a.id)).not.toContain(alt);
+  });
+
+  it("치마를 고르면 스타킹이 붙고, 원피스를 고르면 하의가 빠진다", () => {
+    const skirt = recommendOutfit([win(5)], profile({ skirt_ok: true }), { picks: { bottom: "skirt_wool" } })!;
+    expect(skirt.bottom!.id).toBe("skirt_wool");
+    expect(skirt.legwear).not.toBeNull();
+    const dress = recommendOutfit([win(5)], profile({ skirt_ok: true }), { picks: { top: "op_knit" } })!;
+    expect(dress.top!.id).toBe("op_knit");
+    expect(dress.bottom).toBeNull();
+    expect(dress.legwear).not.toBeNull();
+  });
+
+  it("자주 건너뛴 옷은 뒤로 밀리고, 입으면 다시 올라온다", () => {
+    const first = recommendOutfit([win(5)], profile())!.shoes!.id;
+    const skipped = recommendOutfit([win(5)], profile({ item_stats: { [first]: { n: 0, shift: 0, skip: 3 } } }))!;
+    expect(skipped.shoes!.id).not.toBe(first);
+    const wornAgain = recommendOutfit([win(5)], profile({ item_stats: { [first]: { n: 6, shift: 0, skip: 3 } } }))!;
+    expect(wornAgain.shoes!.id).toBe(first);
+  });
+
   it("스타일은 입은 옷에서 배운다: 기록이 적으면 기본(출근·캐주얼), 운동복을 자주 입으면 스포티", () => {
     expect(learnedStyles({}, BUILTIN_CATALOG)).toBeNull();
     expect(learnedStyles({ bottom_training: { n: 2, shift: 0 } }, BUILTIN_CATALOG)).toBeNull();

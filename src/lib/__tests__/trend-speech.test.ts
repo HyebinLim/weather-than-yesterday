@@ -56,7 +56,7 @@ describe("문장 + 배경 날씨", () => {
   it("변화 문장이 본문에 들어가고 우산을 챙기라고 한다", () => {
     const hourly = day((h) => (h < 12 ? hw(5) : hw(4, { pty: 1, pop: 80, sky: 4 })));
     const n = buildNarrative([w(5, [7, 8]), w(4, [18], { pty: 1, pop: 80 })], [null, null], "2026-12-20", { hourly, nowHour: 6 })!;
-    expect(n.body).toBe("맑다가 낮 12시부터 비가 와요, 우산 챙기세요. 아직 쌀쌀하니 겉옷 꼭 챙기세요.");
+    expect(n.body).toContain("맑다가 낮 12시부터 비가 와요, 우산 챙기세요. 아직 쌀쌀하니 겉옷 꼭 챙기세요.");
     expect(n.stats[3].value).toBe("비");
     expect(n.condition).toBe("rain");
   });

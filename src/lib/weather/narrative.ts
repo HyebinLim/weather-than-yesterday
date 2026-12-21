@@ -155,19 +155,21 @@ export function buildNarrative(
   // 값이 같으면 sub 중복 제거 (예: "30%" / "확률 30%")
   if (stats[3].value === `${pop}%`) stats[3].sub = "확률";
 
-  // ── 본문: 특이사항 + 한마디 ────────────────────────────────
+  // ── 본문: 2~3문장 — ① 어제와 비교 ② 하늘·비·바람 ③ 옷차림 한마디 ──────────
   const keyLine = bigGap
     ? `아침 체감 ${am}°C에서 저녁 ${pm}°C.`
     : `가장 ${hot ? "더울" : "추울"} 때 체감 ${key}°C.`;
   const s: string[] = [];
-  if (bigGap) s.push(`아침저녁 차이가 ${Math.abs(pm! - am!)}도라 벗기 쉽게 겹쳐 입으세요.`);
+  s.push(compareLine(key, yKey, hot, tone, seed));
   if (trend?.sentence) s.push(trend.sentence);
   else if (snow) s.push("눈 소식이 있어요, 미끄럼 조심하세요.");
   else if (rain) s.push("비 소식이 있어요, 우산 챙기세요.");
   else if (pop >= 30) s.push(`비 올 확률이 ${pop}%라 작은 우산 하나 챙기세요.`);
+  else s.push(skyLine(condition, wind, seed));
   if (wind >= WIND_GALE) s.push("바람이 아주 세니 모자나 후드가 있으면 좋아요.");
-  else if (wind >= WIND_STRONG) s.push("바람이 세서 숫자보다 더 춥게 느껴져요.");
-  if (!bigGap) s.push(adviceOf(fMin, fMax));
+  else if (wind >= WIND_STRONG && (trend?.sentence || snow || rain || pop >= 30))
+    s.push("바람도 세서 숫자보다 더 춥게 느껴져요.");
+  s.push(bigGap ? `아침저녁 차이가 ${Math.abs(pm! - am!)}도라 벗기 쉽게 겹쳐 입으세요.` : adviceOf(fMin, fMax));
 
   return { headline, body: s.join(" "), keyLine, stats, tone, condition, feelsDiff };
 }
@@ -186,6 +188,39 @@ function windVsYesterday(wind: number, pairs: readonly (readonly [WindowSummary,
   if (d >= 1.5) return "어제보다 셈";
   if (d <= -1.5) return "어제보다 잔잔";
   return "어제랑 비슷";
+}
+
+/** ① 어제 이맘때와 비교 (기록이 없으면 오늘 날씨 한 줄) */
+function compareLine(key: number, yKey: number | null, hot: boolean, tone: Tone, seed: number): string {
+  if (yKey === null) {
+    return {
+      freezing: "하루 종일 영하권이라 손끝이 시려요.",
+      cold: "공기가 꽤 차가운 날이에요.",
+      cool: "햇빛은 괜찮아도 그늘은 쌀쌀해요.",
+      mild: "춥지도 덥지도 않은 딱 좋은 날씨예요.",
+      warm: "낮에는 살짝 덥게 느껴질 수 있어요.",
+      hot: "가만히 있어도 땀이 나는 날씨예요.",
+    }[tone];
+  }
+  const d = key - yKey;
+  const was = `어제 이맘때는 체감 ${yKey}°C였는데`;
+  if (Math.abs(d) <= 1) return pick([`${was} 오늘도 비슷해서 어제 입은 정도면 충분해요.`, "어제랑 거의 같아서 어제 입은 옷 그대로 괜찮아요."], seed, 1);
+  if (hot) {
+    return d > 0
+      ? `${was} 오늘은 ${key}°C라 ${d >= 4 ? "확" : "조금"} 더 후덥지근해요.`
+      : `${was} 오늘은 ${key}°C라 한결 덜 더워요.`;
+  }
+  if (d < 0) return `${was} 오늘은 ${key}°C로 ${-d >= 4 ? "확 떨어져서 훨씬 춥게" : "조금 더 춥게"} 느껴질 거예요.`;
+  return `${was} 오늘은 ${key}°C로 ${d >= 4 ? "한결" : "조금"} 누그러졌어요.`;
+}
+
+/** ② 비·눈 소식이 없을 때 하늘과 바람 */
+function skyLine(c: Condition, wind: number, seed: number): string {
+  const sky =
+    c === "clear" ? pick(["하늘은 맑고", "햇살이 좋고"], seed, 2) : c === "partly" ? "구름이 조금 끼고" : "하루 종일 흐리고";
+  if (wind >= WIND_STRONG) return `${sky} 바람이 세서 숫자보다 더 춥게 느껴져요.`;
+  if (wind >= 4) return `${sky} 바람이 조금 불어요.`;
+  return `${sky} 바람도 잔잔해요.`;
 }
 
 function adviceOf(fMin: number, fMax: number) {
