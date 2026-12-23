@@ -153,6 +153,7 @@ export async function GET(req: NextRequest) {
       temp_offset: profile.temp_offset,
       item_stats: profile.item_stats ?? {},
       skirt_ok: !!profile.skirt_ok,
+      excluded_items: profile.excluded_items ?? [],
     },
     learnedDays: learnedDays ?? 0,
     sources: { today: todayW.source, yesterday: yesterdayW?.source ?? null },

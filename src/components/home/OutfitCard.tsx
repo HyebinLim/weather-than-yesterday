@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
 import type { TodayResponse } from "@/lib/api-types";
+import type { Catalog, CatalogItem } from "@/lib/recommend/catalog";
 import type { OutfitRecommendation, RecItem, SwapSlot } from "@/lib/recommend/engine";
+import { useCatalog } from "@/lib/recommend/use-catalog";
 
 const SLOTS: { key: "outer" | "top" | "bottom" | "legwear" | "shoes"; label: string }[] = [
   { key: "outer", label: "아우터" },
@@ -25,6 +27,7 @@ export function OutfitCard({
   onSwap: (slot: SwapSlot, from: RecItem, to: RecItem) => void;
 }) {
   const [open, setOpen] = useState<SwapSlot | null>(null);
+  const catalog = useCatalog();
   const offsetText = [
     profile.cold_sensitivity === "cold" ? "추위 -2" : profile.cold_sensitivity === "hot" ? "더위 +2" : null,
     profile.temp_offset !== 0 ? `학습 ${profile.temp_offset > 0 ? "+" : ""}${profile.temp_offset}` : null,
@@ -72,6 +75,7 @@ export function OutfitCard({
               label={item.slot === "onepiece" ? "원피스" : label}
               item={item}
               alts={rec.alternatives?.[key] ?? []}
+              more={open === key ? moreChoices(key, item, rec, catalog, profile) : []}
               open={open === key}
               onToggle={() => setOpen(open === key ? null : key)}
               onPick={(to) => {
@@ -120,10 +124,39 @@ export function OutfitCard({
   );
 }
 
+/** '더 보기': 그 칸에 올 수 있는 나머지 옷 전부 — 오늘 기온에 잘 맞는 순, 자주 입은 옷 먼저 */
+function moreChoices(
+  slot: SwapSlot,
+  item: RecItem,
+  rec: OutfitRecommendation,
+  catalog: Catalog,
+  profile: TodayResponse["profile"],
+): RecItem[] {
+  const kinds: CatalogItem[] =
+    slot === "top"
+      ? [...catalog.of("top"), ...(profile.skirt_ok ? catalog.of("onepiece") : [])]
+      : slot === "bottom"
+        ? catalog.of("bottom").filter((b) => profile.skirt_ok || !b.needsLegwear)
+        : catalog.of(slot);
+  const skip = new Set([item.id, ...(rec.alternatives?.[slot] ?? []).map((a) => a.id), ...(profile.excluded_items ?? [])]);
+  const t = rec.effectiveTemp;
+  const miss = (i: CatalogItem) => {
+    const sh = profile.item_stats[i.id]?.shift ?? 0;
+    const [lo, hi] = [i.range[0] + sh, i.range[1] + sh];
+    return t < lo ? lo - t : t > hi ? t - hi : 0;
+  };
+  return kinds
+    .filter((i) => !skip.has(i.id))
+    .map((i, k) => ({ i, k, m: miss(i), n: profile.item_stats[i.id]?.n ?? 0 }))
+    .sort((a, b) => a.m - b.m || b.n - a.n || a.k - b.k)
+    .map(({ i, m }) => ({ id: i.id, name: i.name, emoji: i.emoji, slot: i.slot, reason: m >= 6 ? "오늘 날씨엔 안 맞을 수 있어요" : undefined }));
+}
+
 function ItemRow({
   label,
   item,
   alts,
+  more,
   open,
   onToggle,
   onPick,
@@ -132,12 +165,18 @@ function ItemRow({
   label: string;
   item: RecItem;
   alts: RecItem[];
+  more: RecItem[];
   open: boolean;
   onToggle: () => void;
   onPick: (to: RecItem) => void;
   onExclude: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [showMore, setShowMore] = useState(false);
+  const [query, setQuery] = useState("");
+  const q = query.trim().replace(/\s/g, "");
+  const all = [...alts, ...more];
+  const shown = q ? all.filter((a) => a.name.replace(/\s/g, "").includes(q)) : showMore ? all : alts;
   return (
     <li className="py-3">
       <div className="flex items-center gap-3">
@@ -161,20 +200,40 @@ function ItemRow({
       {open && (
         <div className="mt-2.5 rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/60">
           <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">오늘은 이걸로</div>
-          {alts.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {alts.map((a) => (
-                <button
-                  key={a.id}
-                  onClick={() => onPick(a)}
-                  className="rounded-full bg-white px-3 py-1.5 text-sm shadow-sm active:scale-95 dark:bg-slate-900"
-                >
-                  {a.emoji} {a.name}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-1 text-sm text-slate-400">비슷한 다른 옷이 없어요</p>
+          {(showMore || q) && (
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="찾기 (예: 니트, 부츠)"
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900"
+            />
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {shown.map((a) => (
+              <button
+                key={a.id}
+                onClick={() => onPick(a)}
+                title={a.reason}
+                className={`rounded-full px-3 py-1.5 text-sm shadow-sm active:scale-95 ${
+                  a.reason ? "bg-white/60 text-slate-400 dark:bg-slate-900/60" : "bg-white dark:bg-slate-900"
+                }`}
+              >
+                {a.emoji} {a.name}
+              </button>
+            ))}
+            {shown.length === 0 && <span className="py-1.5 text-xs text-slate-400">찾는 옷이 없어요</span>}
+            {!showMore && !q && more.length > 0 && (
+              <button
+                onClick={() => setShowMore(true)}
+                className="rounded-full border border-dashed border-blue-300 px-3 py-1.5 text-sm text-blue-600 dark:border-blue-500/40 dark:text-blue-300"
+              >
+                + 더 보기 {more.length}
+              </button>
+            )}
+          </div>
+          {showMore && !q && (
+            <p className="mt-2 text-[11px] text-slate-400">오늘 기온에 잘 맞는 순서예요. 흐린 건 오늘 날씨엔 안 맞을 수 있어요.</p>
           )}
           <p className="mt-2 text-[11px] leading-snug text-slate-400 [word-break:keep-all]">
             오늘만 바꿔요. 자주 바꾸는 옷은 앞으로 덜 추천해요.
