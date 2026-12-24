@@ -6,6 +6,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 const ERROR_TEXT: Record<string, string> = {
   oauth_failed: "구글 로그인에 실패했어요. 다시 시도해 주세요.",
   confirm_failed: "메일 인증 링크가 만료됐거나 잘못됐어요.",
+  guest_disabled: "게스트 체험을 시작하지 못했어요. 관리자가 익명 로그인을 켜야 해요.",
 };
 
 export function LoginForm({ initialError }: { initialError?: string }) {

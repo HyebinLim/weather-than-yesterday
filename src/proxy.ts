@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/supabase/env";
 
-const PUBLIC_PATHS = ["/login", "/auth"];
+const PUBLIC_PATHS = ["/login", "/auth", "/try"];
 
 /** Supabase 세션 쿠키 갱신 + 비로그인 사용자는 /login 으로 (낙관적 체크, 실제 인가는 API/RLS) */
 export async function proxy(request: NextRequest) {

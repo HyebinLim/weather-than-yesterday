@@ -24,6 +24,15 @@ npm run dev
 | `npm run build && npm start` | 프로덕션 빌드 (서비스워커는 프로덕션에서만 등록) |
 | `npm test` | 추천 엔진·격자 변환·파싱 단위 테스트 (vitest) |
 
+## 게스트 체험 (로그인 없이 테스트)
+
+`/try` 로 들어오면 익명 계정이 만들어져 바로 온보딩부터 쓸 수 있습니다 (로그인 화면엔 링크 없음).
+
+- 먼저 Supabase → Authentication → Sign In / Providers 에서 **Allow anonymous sign-ins** 를 켭니다.
+- 같은 브라우저로 다시 열면 그 게스트로 이어서, `/try?new=1` (또는 설정 화면의 "처음부터 다시") 이면 새 게스트로 시작합니다.
+- 이미 실제 계정으로 로그인돼 있으면 로그아웃시키지 않고 메인으로 보냅니다.
+- 게스트도 RLS 로 자기 데이터만 읽고 씁니다. 쌓인 익명 사용자는 Authentication → Users 에서 지우면 됩니다.
+
 ## 구조
 
 ```

@@ -35,6 +35,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
 
   const [loaded, setLoaded] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const [isGuest, setIsGuest] = useState(false);
   const [sensitivity, setSensitivity] = useState<ColdSensitivity>("normal");
   const [skirtOk, setSkirtOk] = useState(false);
   const catalog = useCatalog();
@@ -56,6 +57,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
       } = await supabase.auth.getUser();
       if (!user) return router.replace("/login");
       setUserId(user.id);
+      setIsGuest(!!user.is_anonymous);
       const { data: p } = await supabase.from("user_profiles").select("*").eq("id", user.id).maybeSingle<UserProfile>();
       if (p) {
         if (mode === "onboarding" && p.onboarded_at) return router.replace("/");
@@ -304,6 +306,15 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
           {busy ? "저장 중…" : mode === "onboarding" ? "오늘 뭐 입을지 보기 →" : "저장"}
         </button>
       </div>
+
+      {mode === "edit" && isGuest && (
+        <div className="rounded-2xl bg-amber-50 p-3 text-center text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+          🧪 게스트로 둘러보는 중이에요
+          <a href="/try?new=1" className="ml-2 font-semibold underline">
+            처음부터 다시
+          </a>
+        </div>
+      )}
 
       {mode === "edit" && (
         <button type="button" onClick={logout} className="w-full py-2 text-sm text-slate-400">
