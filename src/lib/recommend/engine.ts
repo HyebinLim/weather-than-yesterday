@@ -77,6 +77,8 @@ export interface OutfitRecommendation {
   gap: number;
   flags: { rain: boolean; snow: boolean; windy: boolean };
   outer: RecItem | null;
+  /** 오늘 직접 뺀 항목(줄) — 화면에서 '＋ 다시 넣기' */
+  removedSlots?: ("outer" | "legwear")[];
   /** 상의 또는 원피스(slot: "onepiece" — 이때 bottom 은 null) */
   top: RecItem | null;
   bottom: RecItem | null;
@@ -288,10 +290,15 @@ export function recommendOutfit(
   const altsOf = (ranked: { item: CatalogItem }[], chosen: string | undefined) =>
     ranked.filter((x) => x.item.id !== chosen).slice(0, 4).map((x) => toRec(x.item));
 
+  // 오늘 직접 챙긴·뺀 것. "slot:outer"/"slot:legwear" remove = 오늘은 그 항목(줄) 자체를 뺀다
+  const today = opts.todayItems ?? {};
+  const removedToday = (id: string) => today[id] === "remove";
+  const removedSlots = (["outer", "legwear"] as const).filter((k) => removedToday(`slot:${k}`));
+
   // ── 아우터 ───────────────────────────────────────────────
   let outer: RecItem | null = null;
   const pickedOuter = picked("outer", ["outer"]);
-  if (cold < NO_OUTER_ABOVE || pickedOuter) {
+  if ((cold < NO_OUTER_ABOVE || pickedOuter) && !removedSlots.includes("outer")) {
     // 보유 아우터 등록은 없앴다: 전체에서 고르고, 자주 입은 아우터(item_stats)가 우선, 없는 건 '나 이거 없어'로 뺀다
     // 강풍이면 같은 기온이라도 한 단계 따뜻하게(코트 → 패딩·방풍), 이너를 얇게 입는 날도 겉옷은 조금 더 따뜻하게
     const outerTemp = cold - (windy ? 3 : 0) - (layerMode && !layering ? 1 : 0);
@@ -317,7 +324,7 @@ export function recommendOutfit(
       if (cold >= 20) reasons.push("아침저녁 걸치기용");
       outer = toRec(best, reasons.join(" · ") || undefined);
     } else {
-      notes.push("추천할 수 있는 아우터가 없어요. 설정에서 보유 아우터를 추가해 주세요.");
+      notes.push("추천할 수 있는 아우터가 없어요.");
     }
   }
 
@@ -385,12 +392,11 @@ export function recommendOutfit(
     }
   }
   const pickedLeg = picked("legwear", ["legwear"]);
-  const today = opts.todayItems ?? {};
-  const removedToday = (id: string) => today[id] === "remove";
+  const legOff = removedSlots.includes("legwear");
   const addedLeg = Object.keys(today).find((id) => today[id] === "add" && catalog.byId[id]?.slot === "legwear");
   // 바지에도 자주 안에 신는 양말·스타킹(직접 추가해 입은 기록 2번↑)은 추운 날 먼저 권한다
   const habitLeg =
-    !needsLeg && cold < 10
+    !needsLeg && !legOff && cold < 10
       ? rankAll(
           catalog.of("legwear").filter((l) => (stats[l.id]?.n ?? 0) >= 2),
           { ...base, temp: cold },
@@ -401,7 +407,7 @@ export function recommendOutfit(
     legwear = { ...toRec(catalog.byId[addedLeg], needsLeg ? "직접 추가" : "직접 추가 · 바지 안에"), checked: true };
   } else {
     const legItem = needsLeg ? (pickedLeg ?? legChoice?.item ?? null) : (habitLeg ?? null);
-    if (legItem && !removedToday(legItem.id))
+    if (legItem && !legOff && !removedToday(legItem.id))
       legwear = toRec(
         legItem,
         pickedLeg && needsLeg ? PICKED : !needsLeg ? "자주 바지 안에 신어서" : cold < 0 ? "영하라 두툼하게" : undefined,
@@ -562,6 +568,7 @@ export function recommendOutfit(
     gap,
     flags: { rain, snow, windy },
     outer,
+    removedSlots,
     top,
     bottom,
     legwear,

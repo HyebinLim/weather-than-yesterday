@@ -2,6 +2,7 @@
 --  - today_items: {"extra_hot_pack": "add", "leg_knee_socks": "add", "extra_umbrella": "remove"}
 --  - add: 추천에 없던 것도 오늘 코디에 넣는다(바지 안 니삭스 등), 피드백 때 '입은 옷'으로 학습
 --  - remove: 오늘만 빼기 (영구 제외 '나 이거 없어'와 다름). 같은 날 처음 뺄 때만 skip +1
+--  - "slot:outer" / "slot:legwear": remove 면 오늘은 그 항목(줄) 자체를 뺀다 (여름엔 양말·스타킹 줄 없이 등)
 -- 0008 다음에 실행하세요. 여러 번 실행해도 안전합니다.
 
 alter table public.outfit_feedback_logs
@@ -17,7 +18,7 @@ declare
 begin
   if v_uid is null then raise exception 'not authenticated'; end if;
   if p_state not in ('add', 'remove', 'clear') then raise exception 'bad state %', p_state; end if;
-  if p_item <> 'extra_mask' and not exists (select 1 from public.clothing_items where id = p_item and active) then
+  if p_item not in ('extra_mask', 'slot:outer', 'slot:legwear') and not exists (select 1 from public.clothing_items where id = p_item and active) then
     raise exception 'unknown item %', p_item;
   end if;
 
@@ -29,7 +30,7 @@ begin
   v_items := case when p_state = 'clear' then v_items - p_item else v_items || jsonb_build_object(p_item, p_state) end;
   update public.outfit_feedback_logs set today_items = v_items where user_id = v_uid and date = p_date;
 
-  if p_state = 'remove' and v_prev is distinct from 'remove' then
+  if p_state = 'remove' and v_prev is distinct from 'remove' and p_item not like 'slot:%' then
     select coalesce(item_stats -> p_item, '{"n": 0, "shift": 0}'::jsonb) into v_cur
       from public.user_profiles where id = v_uid for update;
     update public.user_profiles

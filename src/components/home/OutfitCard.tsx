@@ -36,7 +36,7 @@ export function OutfitCard({
   const [allExtras, setAllExtras] = useState(false);
   const [allNotes, setAllNotes] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<null | "extra" | "legwear">(null);
   const [addQuery, setAddQuery] = useState("");
   const TOP_EXTRAS = 3; // 오늘 꼭 필요한 것만 먼저 (엔진이 중요한 순서로 정렬)
   const extras = allExtras ? rec.extras : rec.extras.slice(0, TOP_EXTRAS);
@@ -74,6 +74,22 @@ export function OutfitCard({
           const item = rec[key];
           if (!item) {
             if (key !== "outer") return null;
+            if (rec.removedSlots?.includes("outer"))
+              return (
+                <li key={key} className="flex items-center gap-3 py-2 text-sm text-slate-400">
+                  <span className="grid size-9 place-items-center rounded-xl bg-slate-50 dark:bg-slate-800/60 text-lg">🫥</span>
+                  <div className="flex-1">
+                    <div className="text-xs">{label}</div>
+                    <div>오늘은 빼 두었어요</div>
+                  </div>
+                  <button
+                    onClick={() => onToday("slot:outer", "clear", "아우터 항목")}
+                    className="shrink-0 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                  >
+                    ＋ 다시 넣기
+                  </button>
+                </li>
+              );
             return (
               <li key={key} className="flex items-center gap-3 py-2 text-sm text-slate-400">
                 <span className="grid size-9 place-items-center rounded-xl bg-slate-50 dark:bg-slate-800/60 text-lg">✨</span>
@@ -101,10 +117,11 @@ export function OutfitCard({
                 } else onSwap(key, item, to);
               }}
               onRemoveToday={
-                key === "legwear" && legUnderPants
+                key === "outer" || key === "legwear"
                   ? () => {
                       setOpen(null);
-                      onToday(item.id, item.checked ? "clear" : "remove", item.name);
+                      if (item.checked) onToday(item.id, "clear", item.name);
+                      onToday(`slot:${key}`, "remove", key === "outer" ? "아우터 항목" : "양말·스타킹 항목");
                     }
                   : undefined
               }
@@ -116,6 +133,36 @@ export function OutfitCard({
           );
         })}
       </ul>
+
+      {/* 양말·스타킹은 필요할 때만: 줄이 없으면 여기서 직접 넣는다 (여름엔 보통 없음) */}
+      {!rec.legwear && (
+        <div className="pb-1">
+          <button
+            type="button"
+            onClick={() => setAdding(adding === "legwear" ? null : "legwear")}
+            aria-expanded={adding === "legwear"}
+            className="rounded-full border border-dashed border-slate-300 px-3 py-1 text-xs text-slate-500 dark:border-slate-600 dark:text-slate-400"
+          >
+            {adding === "legwear" ? "닫기" : "＋ 양말·스타킹"}
+          </button>
+          {adding === "legwear" && (
+            <AddPicker
+              kind="legwear"
+              catalog={catalog}
+              query={addQuery}
+              onQuery={setAddQuery}
+              hide={new Set(profile.excluded_items)}
+              stats={profile.item_stats}
+              onPick={(it) => {
+                setAdding(null);
+                setAddQuery("");
+                if (rec.removedSlots?.includes("legwear")) onToday("slot:legwear", "clear", "양말·스타킹 항목");
+                onToday(it.id, "add", it.name);
+              }}
+            />
+          )}
+        </div>
+      )}
 
       <div className="mt-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-2.5">
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
@@ -189,24 +236,24 @@ export function OutfitCard({
           )}
           <button
             type="button"
-            onClick={() => setAdding(!adding)}
-            aria-expanded={adding}
+            onClick={() => setAdding(adding === "extra" ? null : "extra")}
+            aria-expanded={adding === "extra"}
             className="rounded-full border border-dashed border-slate-300 px-3 py-1.5 text-sm text-slate-500 dark:border-slate-600 dark:text-slate-400"
           >
-            {adding ? "닫기" : "＋ 추가"}
+            {adding === "extra" ? "닫기" : "＋ 추가"}
           </button>
         </div>
-        {adding && (
+        {adding === "extra" && (
           <AddPicker
+            kind="extra"
             catalog={catalog}
             query={addQuery}
             onQuery={setAddQuery}
-            hide={new Set([...rec.extras.map((e) => e.id), ...(rec.legwear ? [rec.legwear.id] : []), ...profile.excluded_items])}
+            hide={new Set([...rec.extras.map((e) => e.id), ...profile.excluded_items])}
             stats={profile.item_stats}
             onPick={(it) => {
-              setAdding(false);
+              setAdding(null);
               setAddQuery("");
-              if (it.slot === "legwear" && rec.legwear?.checked) onToday(rec.legwear.id, "clear", rec.legwear.name);
               onToday(it.id, "add", it.name);
             }}
           />
@@ -350,7 +397,7 @@ function ItemRow({
           <div className="mt-2 border-t border-slate-200 pt-2 dark:border-slate-700">
             {onRemoveToday && !confirm && (
               <button onClick={onRemoveToday} className="mr-3 text-xs font-medium text-slate-500 dark:text-slate-400">
-                오늘은 안 신어요
+                오늘은 이 항목 빼기
               </button>
             )}
             {confirm ? (
@@ -379,6 +426,7 @@ function ItemRow({
 
 /** '＋ 추가': 양말·스타킹과 챙길 것 전체에서 검색해 오늘 코디에 더한다 (자주 챙긴 것 먼저) */
 function AddPicker({
+  kind,
   catalog,
   query,
   onQuery,
@@ -386,6 +434,7 @@ function AddPicker({
   stats,
   onPick,
 }: {
+  kind: "extra" | "legwear";
   catalog: Catalog;
   query: string;
   onQuery: (q: string) => void;
@@ -395,8 +444,9 @@ function AddPicker({
 }) {
   const q = query.trim().replace(/\s/g, "");
   const groups: { title: string; items: CatalogItem[] }[] = [
-    { title: "챙길 것", items: catalog.of("extra") },
-    { title: "양말·스타킹 (바지 안에도)", items: catalog.of("legwear") },
+    kind === "extra"
+      ? { title: "챙길 것", items: catalog.of("extra") }
+      : { title: "양말·스타킹 (바지 안에도)", items: catalog.of("legwear") },
   ].map((g) => ({
     ...g,
     items: g.items
@@ -409,7 +459,7 @@ function AddPicker({
         type="search"
         value={query}
         onChange={(e) => onQuery(e.target.value)}
-        placeholder="찾기 (예: 핫팩, 니삭스)"
+        placeholder={kind === "extra" ? "찾기 (예: 핫팩, 선크림)" : "찾기 (예: 니삭스, 기모)"}
         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900"
       />
       {groups.map(
