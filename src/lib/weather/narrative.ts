@@ -52,7 +52,7 @@ export interface NarrativeOptions {
   timeLabel?: string;
   /** 초미세먼지 — 나쁨 이상이면 본문에 한 줄 */
   air?: AirQuality | null;
-  /** 하루(첫 외출~귀가) 체감 차 — 8°C 이상이면 '일교차' 배지 */
+  /** 하루(오전~저녁 외출 시간대) 체감 차 — 8°C 이상이면 '일교차' 배지 */
   dayGap?: number;
 }
 

@@ -4,7 +4,7 @@ import { ProfileForm } from "./ProfileForm";
 
 const POINTS = [
   { icon: "🌡️", text: "어제 같은 시각보다 몇 도 춥고 더운지" },
-  { icon: "👕", text: "첫 외출 시간에 맞는 옷 한 벌" },
+  { icon: "👕", text: "아침 외출 시각에 맞는 옷 한 벌" },
   { icon: "🤝", text: "\u201c추웠어 / 딱 맞았어\u201d 한 탭이면 2주쯤 뒤 내 체질에 맞춰져요" },
 ];
 

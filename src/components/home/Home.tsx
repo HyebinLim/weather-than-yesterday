@@ -2,10 +2,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import type { Basis, TodayError, TodayResponse } from "@/lib/api-types";
+import type { TodayError, TodayResponse } from "@/lib/api-types";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import type { Feedback } from "@/lib/types";
-import { BasisChips } from "./BasisChips";
 import { BriefingCard } from "./BriefingCard";
 import { FeedbackCard, type Worn } from "./FeedbackCard";
 import { OutfitCard } from "./OutfitCard";
@@ -33,9 +32,6 @@ export function Home() {
   const [error, setError] = useState<string | null>(null);
   const [coords, setCoords] = useState<Coords | undefined>(undefined);
   const [toast, setToast] = useState<string | null>(null);
-  // 기준 시간: 기본은 첫 외출(출근) — 칩으로 귀가·지금 전환 (한 번에 받아 둔 결과라 즉시 바뀜)
-  const [basis, setBasis] = useState<Basis>("morning");
-  const view = data?.views?.[basis] ?? (data ? { narrative: data.narrative, recommendation: data.recommendation } : null);
 
   const load = useCallback(
     async (c: Coords) => {
@@ -133,9 +129,12 @@ export function Home() {
             {data?.location.usedDefault && " · 위치 권한이 없어 서울 기준"}
           </p>
         </div>
-        <Link href="/settings" className="grid size-10 place-items-center rounded-full bg-white dark:bg-slate-900 shadow-sm" aria-label="설정">
-          ⚙️
-        </Link>
+        <div className="flex items-center gap-2">
+          {data?.narrative && <SpeakButton narrative={data.narrative} rec={data.recommendation} />}
+          <Link href="/settings" className="grid size-10 place-items-center rounded-full bg-white dark:bg-slate-900 shadow-sm" aria-label="설정">
+            ⚙️
+          </Link>
+        </div>
       </header>
 
       {error && (
@@ -151,18 +150,10 @@ export function Home() {
 
       {data && (
         <>
-          {data.views && (
-            <BasisChips
-              views={data.views}
-              basis={basis}
-              onChange={setBasis}
-              right={view?.narrative && <SpeakButton narrative={view.narrative} rec={view.recommendation} />}
-            />
-          )}
-          <BriefingCard narrative={view?.narrative ?? null} />
-          {view?.recommendation ? (
+          <BriefingCard narrative={data.narrative} />
+          {data.recommendation ? (
             <OutfitCard
-              rec={view.recommendation}
+              rec={data.recommendation}
               profile={data.profile}
               learnedDays={data.learnedDays}
               showProgress={!data.quickFeedback}
@@ -203,14 +194,9 @@ export function Home() {
   );
 }
 
-/** 낙관적 업데이트를 기본 추천과 기준 시간별 추천에 모두 적용 */
+/** 낙관적 업데이트 */
 function mapRecs(d: TodayResponse, f: (r: TodayResponse["recommendation"]) => TodayResponse["recommendation"]): TodayResponse {
-  const views = d.views
-    ? (Object.fromEntries(
-        Object.entries(d.views).map(([k, v]) => [k, { ...v, recommendation: f(v.recommendation) }]),
-      ) as TodayResponse["views"])
-    : d.views;
-  return { ...d, recommendation: f(d.recommendation), views };
+  return { ...d, recommendation: f(d.recommendation) };
 }
 
 /** 받침에 맞는 조사 '로/으로' (받침 없거나 ㄹ이면 '로') */

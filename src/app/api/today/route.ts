@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import type { Basis, TodayError, TodayResponse, TodayView, WindowCompare } from "@/lib/api-types";
+import type { TodayError, TodayResponse, WindowCompare } from "@/lib/api-types";
 import { loadCatalog } from "@/lib/recommend/catalog-db";
 import { outfitOneLiner, recommendOutfit } from "@/lib/recommend/engine";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -89,8 +89,6 @@ export async function GET(req: NextRequest) {
     .eq("date", today)
     .maybeSingle<{ swaps: Record<string, string> | null }>();
   const kp = kstParts(now);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const nowCmp = compareAt("지금", `${pad(kp.hour)}:00-${pad(kp.hour)}:59`);
   // 세부 피드백(comfort): DB 값, 0008 전이면 기기에 저장된 값(?comfort=e,i)으로 대신
   const qComfort = req.nextUrl.searchParams.get("comfort")?.split(",").map(Number);
   const engineProfile = {
@@ -101,33 +99,15 @@ export async function GET(req: NextRequest) {
   };
   const engineOpts = { catalog, seed: today, picks: swapRow?.swaps ?? undefined, air };
 
-  // 기준 시간 3가지: 첫 외출(기본, 출근~퇴근 전체로 코디) / 귀가 / 지금 — 탭 전환이 즉시 되도록 한 번에 계산
-  const viewDefs: { basis: Basis; label: string; time: string; primary: WindowCompare; recWindows: WindowCompare[] }[] = [
-    { basis: "morning", label: "첫 외출", time: profile.morning_window.split("-")[0], primary: windows[0], recWindows: windows },
-    { basis: "evening", label: "귀가", time: profile.evening_window.split("-")[0], primary: windows[1], recWindows: [windows[1]] },
-    { basis: "now", label: "지금", time: `${pad(kp.hour)}:${pad(kp.minute)}`, primary: nowCmp, recWindows: [nowCmp] },
-  ];
-  const recs = viewDefs.map((v) => recommendOutfit(v.recWindows.map((w) => w.today), engineProfile, engineOpts));
-  const dayGap = recs[0]?.gap ?? 0; // 첫 외출~귀가 체감 차 (일교차 배지는 탭과 상관없이)
-  const views = Object.fromEntries(
-    viewDefs.map((v, i): [Basis, TodayView] => [
-      v.basis,
-      {
-        basis: v.basis,
-        label: v.label,
-        time: v.time,
-        narrative: buildNarrative([v.primary.today], [v.primary.yesterday], today, {
-          hourly: todayW.hourly,
-          nowHour: kp.hour,
-          timeLabel: v.time,
-          air,
-          dayGap,
-        }),
-        recommendation: recs[i],
-      },
-    ]),
-  ) as Record<Basis, TodayView>;
-  const recommendation = views.morning.recommendation;
+  // 비교·추천 기준: 설정된 오전 외출 시각 (코디는 오전~저녁 시간대 전체로)
+  const recommendation = recommendOutfit(windows.map((w) => w.today), engineProfile, engineOpts);
+  const narrative = buildNarrative([windows[0].today], [windows[0].yesterday], today, {
+    hourly: todayW.hourly,
+    nowHour: kp.hour,
+    timeLabel: profile.morning_window.split("-")[0],
+    air,
+    dayGap: recommendation?.gap ?? 0, // 하루 체감 차 → 8°C 이상이면 일교차 배지
+  });
   const eveningOver = kp.hour * 60 + kp.minute >= parseWindow(profile.evening_window).end;
 
   // 오늘 추천을 로그로 남김 (내일 아침 피드백 대상). 피드백 컬럼은 건드리지 않는다.
@@ -164,10 +144,9 @@ export async function GET(req: NextRequest) {
   const body: TodayResponse = {
     date: today,
     location: { lat, lon, nx, ny, usedDefault },
-    narrative: views.morning.narrative,
+    narrative,
     windows,
     recommendation,
-    views,
     air: air ?? null,
     // 하단 1탭 피드백: 위 피드백 카드가 없을 때 오늘 추천에 바로 (첫날·게스트도 루프를 체감)
     quickFeedback: !fbLog && todayLog ? { date: today, when: "today" } : null,
