@@ -44,6 +44,8 @@ export interface EngineOptions {
   picks?: Partial<Record<SwapSlot, string>>;
   /** 초미세먼지 — '나쁨' 이상이면 챙길 것에 마스크 */
   air?: AirQuality | null;
+  /** 오늘 직접 챙긴·추가한 것(add)과 오늘만 뺀 것(remove) — 스타킹·양말과 챙길 것 */
+  todayItems?: Record<string, "add" | "remove">;
 }
 
 /** '오늘은 다른 걸로' 바꿀 수 있는 칸 */
@@ -55,6 +57,8 @@ export interface RecItem {
   emoji: string;
   slot: Slot;
   reason?: string;
+  /** 오늘 직접 챙김/추가함 (✓) */
+  checked?: boolean;
 }
 
 export interface OutfitRecommendation {
@@ -381,10 +385,28 @@ export function recommendOutfit(
     }
   }
   const pickedLeg = picked("legwear", ["legwear"]);
-  const legItem = needsLeg ? (pickedLeg ?? legChoice?.item ?? null) : null;
-  const legwear = legItem
-    ? toRec(legItem, pickedLeg ? PICKED : cold < 0 ? "영하라 두툼하게" : undefined)
-    : null;
+  const today = opts.todayItems ?? {};
+  const removedToday = (id: string) => today[id] === "remove";
+  const addedLeg = Object.keys(today).find((id) => today[id] === "add" && catalog.byId[id]?.slot === "legwear");
+  // 바지에도 자주 안에 신는 양말·스타킹(직접 추가해 입은 기록 2번↑)은 추운 날 먼저 권한다
+  const habitLeg =
+    !needsLeg && cold < 10
+      ? rankAll(
+          catalog.of("legwear").filter((l) => (stats[l.id]?.n ?? 0) >= 2),
+          { ...base, temp: cold },
+        ).find((x) => x.score < 15)?.item // 바지 안이라 온도 맞춤은 느슨하게 (±5°C)
+      : undefined;
+  let legwear: RecItem | null = null;
+  if (addedLeg) {
+    legwear = { ...toRec(catalog.byId[addedLeg], needsLeg ? "직접 추가" : "직접 추가 · 바지 안에"), checked: true };
+  } else {
+    const legItem = needsLeg ? (pickedLeg ?? legChoice?.item ?? null) : (habitLeg ?? null);
+    if (legItem && !removedToday(legItem.id))
+      legwear = toRec(
+        legItem,
+        pickedLeg && needsLeg ? PICKED : !needsLeg ? "자주 바지 안에 신어서" : cold < 0 ? "영하라 두툼하게" : undefined,
+      );
+  }
 
   // 대안: 상의(치마·원피스를 입는 사람은 원피스도), 하의(바지 + 치마), 스타킹
   alternatives.top = altsOf(
@@ -440,7 +462,7 @@ export function recommendOutfit(
   const extras: RecItem[] = [];
   const willRain = wet || maxPop >= 60;
   for (const it of catalog.of("extra")) {
-    if (excluded.has(it.id)) continue;
+    if (excluded.has(it.id) || removedToday(it.id)) continue;
     const [lo, hi] = it.range;
     switch (it.rule) {
       case "rain":
@@ -451,15 +473,22 @@ export function recommendOutfit(
         break;
       case "cold": {
         // 손발·목이 시린 편이면 장갑·목도리·비니를 더 따뜻한 날부터
-        const early = extremities > 0 && EXTREMITY_ITEMS.has(it.id) ? 3 * extremities : 0;
+        // + 자주 챙기는 건 2°C 일찍, 자주 '오늘만 빼기' 한 건 3°C 늦게
+        const st = stats[it.id];
+        const early =
+          (extremities > 0 && EXTREMITY_ITEMS.has(it.id) ? 3 * extremities : 0) +
+          ((st?.n ?? 0) >= 2 ? 2 : 0) -
+          ((st?.skip ?? 0) >= 2 && (st?.skip ?? 0) > (st?.n ?? 0) ? 3 : 0);
         if (cold >= lo && cold <= hi + early && cold < 15)
           extras.push(
             toRec(
               it,
               it.id === "extra_scarf" && windy
                 ? "바람이 목으로 들어와요"
-                : early && cold > hi
-                  ? "손발·목이 시린 편이라 일찍"
+                : early > 0 && cold > hi
+                  ? extremities > 0 && EXTREMITY_ITEMS.has(it.id)
+                    ? "손발·목이 시린 편이라 일찍"
+                    : "자주 챙기셔서"
                   : undefined,
             ),
           );
@@ -476,12 +505,22 @@ export function recommendOutfit(
 
   // 초미세먼지 나쁨 이상 → 마스크 (카탈로그 밖 고정 아이템, ✕로 뺄 수 있음)
   const air = opts.air;
-  if (isDusty(air) && !excluded.has(MASK_ID)) {
+  if (isDusty(air) && !excluded.has(MASK_ID) && !removedToday(MASK_ID)) {
     extras.push({ id: MASK_ID, name: "마스크(KF80 이상)", emoji: "😷", slot: "extra", reason: `초미세먼지 ${PM25_LABEL[air!.grade]}` });
   }
 
+  // 오늘 직접 챙긴 것: 제안에 있으면 ✓, 없으면 더한다
+  for (const [id, st] of Object.entries(today)) {
+    if (st !== "add") continue;
+    const hit = extras.find((e) => e.id === id);
+    if (hit) hit.checked = true;
+    else if (catalog.byId[id]?.slot === "extra") extras.push({ ...toRec(catalog.byId[id], "직접 추가"), checked: true });
+    else if (id === MASK_ID) extras.push({ id: MASK_ID, name: "마스크(KF80 이상)", emoji: "😷", slot: "extra", reason: "직접 추가", checked: true });
+  }
+
   // 중요한 것부터 (화면엔 위의 2~3개만 먼저 보인다)
-  const prio = (e: RecItem) => (EXTRA_PRIORITY[e.id] ?? 5) - (extremities > 0 && EXTREMITY_ITEMS.has(e.id) ? 2 : 0);
+  const prio = (e: RecItem) =>
+    (e.checked ? -10 : 0) + (EXTRA_PRIORITY[e.id] ?? 5) - (extremities > 0 && EXTREMITY_ITEMS.has(e.id) ? 2 : 0);
   extras.sort((a, b) => prio(a) - prio(b));
 
   // ── 안내 문구 ───────────────────────────────────────────

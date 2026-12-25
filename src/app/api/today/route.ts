@@ -94,7 +94,14 @@ export async function GET(req: NextRequest) {
       profile.comfort ??
       (qComfort && qComfort.every(Number.isFinite) ? { extremities: qComfort[0], indoor_hot: qComfort[1] ?? 0 } : null),
   };
-  const engineOpts = { catalog, seed: today, picks: swapRow?.swaps ?? undefined, air };
+  // 오늘 직접 챙긴·뺀 것 (0009 전이면 컬럼이 없어 에러 → 무시)
+  const { data: itemsRow } = await supabase
+    .from("outfit_feedback_logs")
+    .select("today_items")
+    .eq("user_id", user.id)
+    .eq("date", today)
+    .maybeSingle<{ today_items: Record<string, "add" | "remove"> | null }>();
+  const engineOpts = { catalog, seed: today, picks: swapRow?.swaps ?? undefined, air, todayItems: itemsRow?.today_items ?? undefined };
 
   // 비교·추천 기준: 오늘 활동 시간대 전체 (오전 외출 ~ 밤 22시 또는 저녁 시간대 끝)
   //  - 옷: 가장 낮은 체감·가장 센 바람·비/눈 여부로 겉옷·소품, 오전이 포근하거나 차이가 크면 이너는 낮 기준

@@ -134,6 +134,23 @@ describe("추천 엔진", () => {
     expect(only.basisLine).toBe("오전 0°C 기준으로 골랐어요");
   });
 
+  it("오늘 직접 챙긴 것: 제안은 ✓, 없던 건 추가(바지 안 니삭스), 오늘만 뺀 건 숨김", () => {
+    const today = { extra_hot_pack: "add", leg_knee_socks: "add", extra_scarf: "remove", extra_sunscreen: "add" } as const;
+    const r = recommendOutfit([win(-3)], profile(), { todayItems: today })!;
+    expect(r.bottom).not.toBeNull();
+    expect(r.legwear).toMatchObject({ id: "leg_knee_socks", checked: true, reason: "직접 추가 · 바지 안에" });
+    expect(r.extras.map((e) => e.id)).not.toContain("extra_scarf");
+    expect(r.extras.filter((e) => e.checked).map((e) => e.id).sort()).toEqual(["extra_hot_pack", "extra_sunscreen"]);
+    expect(r.extras[0].checked).toBe(true); // 챙긴 건 맨 앞
+  });
+
+  it("자주 챙긴 건 더 일찍, 바지 안에 자주 신는 양말은 추운 날 먼저", () => {
+    expect(recommendOutfit([win(-7)], profile())!.extras.map((e) => e.id)).not.toContain("extra_hot_pack");
+    const r = recommendOutfit([win(-7)], profile({ item_stats: { extra_hot_pack: { n: 3, shift: 0 }, leg_black_tights_thick: { n: 2, shift: 0 } } }))!;
+    expect(r.extras.find((e) => e.id === "extra_hot_pack")?.reason).toBe("자주 챙기셔서");
+    expect(r.legwear).toMatchObject({ id: "leg_black_tights_thick", reason: "자주 바지 안에 신어서" });
+  });
+
   it("초미세먼지 나쁨 이상이면 챙길 것에 마스크, 보통이거나 뺐으면 없음", () => {
     const bad = { pm25: 50, grade: "bad" as const, sido: "서울", dataTime: null };
     const r = recommendOutfit([win(5)], profile(), { air: bad })!;

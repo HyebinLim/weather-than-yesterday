@@ -20,6 +20,7 @@ export function OutfitCard({
   showProgress = true,
   onExclude,
   onSwap,
+  onToday,
 }: {
   rec: OutfitRecommendation;
   profile: TodayResponse["profile"];
@@ -28,14 +29,21 @@ export function OutfitCard({
   showProgress?: boolean;
   onExclude: (id: string, name: string) => void;
   onSwap: (slot: SwapSlot, from: RecItem, to: RecItem) => void;
+  /** 오늘만: 챙김(add) / 빼기(remove) / 되돌리기(clear) */
+  onToday: (id: string, state: "add" | "remove" | "clear", name: string) => void;
 }) {
   const [open, setOpen] = useState<SwapSlot | null>(null);
   const [allExtras, setAllExtras] = useState(false);
   const [allNotes, setAllNotes] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [addQuery, setAddQuery] = useState("");
   const TOP_EXTRAS = 3; // 오늘 꼭 필요한 것만 먼저 (엔진이 중요한 순서로 정렬)
   const extras = allExtras ? rec.extras : rec.extras.slice(0, TOP_EXTRAS);
   const notes = allNotes ? rec.notes : rec.notes.slice(0, 1);
   const catalog = useCatalog();
+  // 바지에 신는 양말·스타킹(니삭스 등)은 swap 대신 '오늘 추가'로
+  const legUnderPants = !!rec.bottom && !catalog.byId[rec.bottom.id]?.needsLegwear;
   // 실제 체감(타일과 같은 값) → 내 기준 체감: 무엇을 더하고 뺐는지 그대로 보여 준다
   const sign = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n * 10) / 10}`;
   const offsetText = [
@@ -79,7 +87,7 @@ export function OutfitCard({
           return (
             <ItemRow
               key={key}
-              label={item.slot === "onepiece" ? "원피스" : label}
+              label={item.slot === "onepiece" ? "원피스" : key === "legwear" && legUnderPants ? "양말·스타킹" : label}
               item={item}
               alts={rec.alternatives?.[key] ?? []}
               more={open === key ? moreChoices(key, item, rec, catalog, profile) : []}
@@ -87,8 +95,19 @@ export function OutfitCard({
               onToggle={() => setOpen(open === key ? null : key)}
               onPick={(to) => {
                 setOpen(null);
-                onSwap(key, item, to);
+                if (key === "legwear" && legUnderPants) {
+                  if (item.checked) onToday(item.id, "clear", item.name);
+                  onToday(to.id, "add", to.name);
+                } else onSwap(key, item, to);
               }}
+              onRemoveToday={
+                key === "legwear" && legUnderPants
+                  ? () => {
+                      setOpen(null);
+                      onToday(item.id, item.checked ? "clear" : "remove", item.name);
+                    }
+                  : undefined
+              }
               onExclude={() => {
                 setOpen(null);
                 onExclude(item.id, item.name);
@@ -98,36 +117,101 @@ export function OutfitCard({
         })}
       </ul>
 
-      {rec.extras.length > 0 && (
-        <div className="mt-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-2.5">
-          <div className="mb-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">챙길 것</div>
-          <div className="flex flex-wrap gap-2">
-            {extras.map((e) => (
-              <span key={e.id} className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-900 py-1.5 pl-3 pr-1.5 text-sm shadow-sm">
-                {e.emoji} {e.name}
-                {e.reason && <span className="text-xs text-slate-400">· {e.reason}</span>}
+      <div className="mt-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-2.5">
+        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">챙길 것</span>
+          <span className="text-[11px] text-slate-400">눌러서 ✓ 챙긴 것 표시</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {extras.map((e) =>
+            removing === e.id ? (
+              <span key={e.id} className="inline-flex items-center gap-1 rounded-full bg-white py-1 pl-3 pr-1 text-xs shadow-sm dark:bg-slate-900">
+                {e.emoji}
                 <button
-                  onClick={() => onExclude(e.id, e.name)}
-                  className="ml-0.5 grid size-5 place-items-center rounded-full text-xs text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
-                  aria-label={`${e.name} 없음`}
-                  title="나 이거 없어"
+                  onClick={() => {
+                    setRemoving(null);
+                    onToday(e.id, e.checked && e.reason === "직접 추가" ? "clear" : "remove", e.name);
+                  }}
+                  className="rounded-full bg-slate-100 px-2.5 py-1 font-medium dark:bg-slate-800"
+                >
+                  오늘만 빼기
+                </button>
+                <button
+                  onClick={() => {
+                    setRemoving(null);
+                    onExclude(e.id, e.name);
+                  }}
+                  className="rounded-full bg-rose-50 px-2.5 py-1 font-medium text-rose-600 dark:bg-rose-500/10 dark:text-rose-300"
+                >
+                  앞으로 빼기
+                </button>
+                <button onClick={() => setRemoving(null)} aria-label="취소" className="px-1.5 text-slate-400">
+                  ↩
+                </button>
+              </span>
+            ) : (
+              <span
+                key={e.id}
+                className={`inline-flex items-center gap-1 rounded-full py-1 pl-1 pr-1.5 text-sm shadow-sm ${
+                  e.checked ? "bg-blue-600 text-white" : "bg-white dark:bg-slate-900"
+                }`}
+              >
+                <button
+                  onClick={() => onToday(e.id, e.checked ? "clear" : "add", e.name)}
+                  aria-pressed={!!e.checked}
+                  aria-label={`${e.name} ${e.checked ? "챙김 취소" : "챙겼어요"}`}
+                  className="inline-flex items-center gap-1 rounded-full py-0.5 pl-2 pr-1"
+                >
+                  {e.checked ? "✓" : e.emoji} {e.name}
+                  {e.reason && !e.checked && <span className="text-xs text-slate-400">· {e.reason}</span>}
+                </button>
+                <button
+                  onClick={() => setRemoving(e.id)}
+                  className={`grid size-5 place-items-center rounded-full text-xs ${
+                    e.checked ? "text-white/80 hover:bg-white/20" : "text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  }`}
+                  aria-label={`${e.name} 빼기`}
+                  title="빼기"
                 >
                   ✕
                 </button>
               </span>
-            ))}
-            {rec.extras.length > TOP_EXTRAS && (
-              <button
-                type="button"
-                onClick={() => setAllExtras(!allExtras)}
-                className="rounded-full px-2.5 py-1.5 text-sm font-medium text-blue-600 dark:text-blue-400"
-              >
-                {allExtras ? "접기" : `+ 더보기 ${rec.extras.length - TOP_EXTRAS}`}
-              </button>
-            )}
-          </div>
+            ),
+          )}
+          {rec.extras.length > TOP_EXTRAS && (
+            <button
+              type="button"
+              onClick={() => setAllExtras(!allExtras)}
+              className="rounded-full px-2.5 py-1.5 text-sm font-medium text-blue-600 dark:text-blue-400"
+            >
+              {allExtras ? "접기" : `+ 더보기 ${rec.extras.length - TOP_EXTRAS}`}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setAdding(!adding)}
+            aria-expanded={adding}
+            className="rounded-full border border-dashed border-slate-300 px-3 py-1.5 text-sm text-slate-500 dark:border-slate-600 dark:text-slate-400"
+          >
+            {adding ? "닫기" : "＋ 추가"}
+          </button>
         </div>
-      )}
+        {adding && (
+          <AddPicker
+            catalog={catalog}
+            query={addQuery}
+            onQuery={setAddQuery}
+            hide={new Set([...rec.extras.map((e) => e.id), ...(rec.legwear ? [rec.legwear.id] : []), ...profile.excluded_items])}
+            stats={profile.item_stats}
+            onPick={(it) => {
+              setAdding(false);
+              setAddQuery("");
+              if (it.slot === "legwear" && rec.legwear?.checked) onToday(rec.legwear.id, "clear", rec.legwear.name);
+              onToday(it.id, "add", it.name);
+            }}
+          />
+        )}
+      </div>
 
       {rec.notes.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -184,6 +268,7 @@ function ItemRow({
   onToggle,
   onPick,
   onExclude,
+  onRemoveToday,
 }: {
   label: string;
   item: RecItem;
@@ -193,6 +278,7 @@ function ItemRow({
   onToggle: () => void;
   onPick: (to: RecItem) => void;
   onExclude: () => void;
+  onRemoveToday?: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   const [showMore, setShowMore] = useState(false);
@@ -262,6 +348,11 @@ function ItemRow({
             오늘만 바꿔요. 자주 바꾸는 옷은 앞으로 덜 추천해요.
           </p>
           <div className="mt-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+            {onRemoveToday && !confirm && (
+              <button onClick={onRemoveToday} className="mr-3 text-xs font-medium text-slate-500 dark:text-slate-400">
+                오늘은 안 신어요
+              </button>
+            )}
             {confirm ? (
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-slate-500 dark:text-slate-400">앞으로 아예 추천하지 않을까요?</span>
@@ -283,6 +374,66 @@ function ItemRow({
         </div>
       )}
     </li>
+  );
+}
+
+/** '＋ 추가': 양말·스타킹과 챙길 것 전체에서 검색해 오늘 코디에 더한다 (자주 챙긴 것 먼저) */
+function AddPicker({
+  catalog,
+  query,
+  onQuery,
+  hide,
+  stats,
+  onPick,
+}: {
+  catalog: Catalog;
+  query: string;
+  onQuery: (q: string) => void;
+  hide: Set<string>;
+  stats: TodayResponse["profile"]["item_stats"];
+  onPick: (it: CatalogItem) => void;
+}) {
+  const q = query.trim().replace(/\s/g, "");
+  const groups: { title: string; items: CatalogItem[] }[] = [
+    { title: "챙길 것", items: catalog.of("extra") },
+    { title: "양말·스타킹 (바지 안에도)", items: catalog.of("legwear") },
+  ].map((g) => ({
+    ...g,
+    items: g.items
+      .filter((i) => !hide.has(i.id) && (!q || i.name.replace(/\s/g, "").includes(q)))
+      .sort((a, b) => (stats[b.id]?.n ?? 0) - (stats[a.id]?.n ?? 0)),
+  }));
+  return (
+    <div className="mt-2 rounded-xl bg-white p-2.5 dark:bg-slate-900">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        placeholder="찾기 (예: 핫팩, 니삭스)"
+        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900"
+      />
+      {groups.map(
+        (g) =>
+          g.items.length > 0 && (
+            <div key={g.title} className="mt-2">
+              <div className="text-[11px] font-semibold text-slate-400">{g.title}</div>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {g.items.map((i) => (
+                  <button
+                    key={i.id}
+                    onClick={() => onPick(i)}
+                    className="rounded-full bg-slate-100 px-3 py-1.5 text-sm active:scale-95 dark:bg-slate-800"
+                  >
+                    {i.emoji} {i.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ),
+      )}
+      {groups.every((g) => g.items.length === 0) && <p className="mt-2 text-xs text-slate-400">찾는 게 없어요</p>}
+      <p className="mt-2 text-[11px] text-slate-400">오늘 코디에 더해요. 자주 챙기는 건 다음부터 먼저 추천해요.</p>
+    </div>
   );
 }
 

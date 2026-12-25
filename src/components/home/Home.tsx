@@ -84,6 +84,27 @@ export function Home() {
     await reload();
   }
 
+  /** 오늘만: 챙김 ✓ / 추가 / 빼기 / 되돌리기 */
+  async function setTodayItem(id: string, state: "add" | "remove" | "clear", name: string) {
+    if (!data) return;
+    const { error } = await supabaseBrowser().rpc("set_today_item", { p_date: data.date, p_item: id, p_state: state });
+    if (error) {
+      return flash(
+        /set_today_item|function/i.test(error.message)
+          ? "Supabase에서 upgrade_latest.sql(0009)을 실행하면 쓸 수 있어요"
+          : "저장하지 못했어요.",
+      );
+    }
+    flash(
+      state === "add"
+        ? `✓ ${name} 챙김 — 피드백 때 함께 배울게요`
+        : state === "remove"
+          ? `오늘은 ${name}${ro(name)} 뺐어요`
+          : `${name} 표시를 지웠어요`,
+    );
+    await reload();
+  }
+
   async function sendFeedback(date: string, fb: Feedback, worn: Worn, detail?: FeedbackDetail) {
     const before = data?.profile.temp_offset ?? 0;
     // 추천대로 입었으면 바꾼 옷 없이 호출 (예전 마이그레이션에서도 동작)
@@ -159,6 +180,7 @@ export function Home() {
               showProgress={!data.quickFeedback}
               onExclude={excludeItem}
               onSwap={swapItem}
+              onToday={setTodayItem}
             />
           ) : (
             <div className="rounded-3xl bg-white dark:bg-slate-900 p-5 text-sm text-slate-500 dark:text-slate-400 shadow-sm">
