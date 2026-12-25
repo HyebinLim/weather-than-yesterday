@@ -3,7 +3,7 @@ import type { TodayError, TodayResponse, WindowCompare } from "@/lib/api-types";
 import { loadCatalog } from "@/lib/recommend/catalog-db";
 import { outfitOneLiner, recommendOutfit } from "@/lib/recommend/engine";
 import { supabaseServer } from "@/lib/supabase/server";
-import { kstDate, kstParts, parseWindow } from "@/lib/time";
+import { activityWindows, kstDate, kstParts, parseWindow } from "@/lib/time";
 import { SENSITIVITY_OFFSET, type UserProfile } from "@/lib/types";
 import { getAirQuality } from "@/lib/weather/air";
 import { DEFAULT_LOCATION, isInKorea, latLonToGrid } from "@/lib/weather/grid";
@@ -64,10 +64,7 @@ export async function GET(req: NextRequest) {
   }
 
   const personalOffset = SENSITIVITY_OFFSET[profile.cold_sensitivity] + profile.temp_offset;
-  const windowDefs = [
-    { label: "출근", window: profile.morning_window },
-    { label: "퇴근", window: profile.evening_window },
-  ];
+  const windowDefs = activityWindows(profile.morning_window, profile.evening_window);
   const compareAt = (label: string, window: string): WindowCompare => {
     const t = summarizeWindow(todayW.hourly, window);
     return {
@@ -99,15 +96,16 @@ export async function GET(req: NextRequest) {
   };
   const engineOpts = { catalog, seed: today, picks: swapRow?.swaps ?? undefined, air };
 
-  // 비교·추천 기준: 설정된 오전 외출 시각 (코디는 오전~저녁 시간대 전체로)
+  // 비교·추천 기준: 오늘 활동 시간대 전체 (오전 외출 ~ 밤 22시 또는 저녁 시간대 끝)
+  //  - 옷: 가장 낮은 체감·가장 센 바람·비/눈 여부로 겉옷·소품, 오전이 포근하거나 차이가 크면 이너는 낮 기준
+  //  - 문장: 어제 같은 시간대 대비 오전 흐름 + 오후·저녁 급변
   const recommendation = recommendOutfit(windows.map((w) => w.today), engineProfile, engineOpts);
-  const narrative = buildNarrative([windows[0].today], [windows[0].yesterday], today, {
-    hourly: todayW.hourly,
-    nowHour: kp.hour,
-    timeLabel: profile.morning_window.split("-")[0],
-    air,
-    dayGap: recommendation?.gap ?? 0, // 하루 체감 차 → 8°C 이상이면 일교차 배지
-  });
+  const narrative = buildNarrative(
+    windows.map((w) => w.today),
+    windows.map((w) => w.yesterday),
+    today,
+    { hourly: todayW.hourly, nowHour: kp.hour, air },
+  );
   const eveningOver = kp.hour * 60 + kp.minute >= parseWindow(profile.evening_window).end;
 
   // 오늘 추천을 로그로 남김 (내일 아침 피드백 대상). 피드백 컬럼은 건드리지 않는다.

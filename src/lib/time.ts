@@ -66,3 +66,17 @@ export function isValidWindow(win: string): boolean {
     return false;
   }
 }
+
+const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+
+/** 오늘 활동 시간대: 오전(설정한 외출 시간대) · 오후(12–18시) · 저녁·밤(18시 ~ 22시 또는 저녁 시간대 끝 중 늦은 쪽) */
+export function activityWindows(morning: string, evening: string): { label: string; window: string }[] {
+  const am = parseWindow(morning);
+  const ev = parseWindow(evening);
+  const nightEnd = Math.max(22 * 60 - 1, ev.end);
+  const out = [{ label: "오전", window: morning }];
+  const pmStart = Math.max(12 * 60, am.end + 1);
+  if (pmStart < 18 * 60) out.push({ label: "오후", window: `${hm(pmStart)}-17:59` });
+  out.push({ label: "밤", window: `${hm(Math.max(18 * 60, am.end + 1))}-${hm(Math.min(nightEnd, 23 * 60 + 59))}` });
+  return out;
+}

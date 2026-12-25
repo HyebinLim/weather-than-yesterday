@@ -151,7 +151,7 @@ export function WeatherBackdrop({ condition, night, tone }: { condition: Conditi
             <div className="absolute inset-4 rounded-full shadow-[inset_-14px_8px_0_0_#fef3c7]" />
           </div>
         ) : (
-          <Sun hot={scene === "hot"} frost={scene === "frost"} />
+          <Sun hot={scene === "hot"} frost={scene === "frost" || (scene === "partly" && (tone === "freezing" || tone === "cold"))} />
         ))}
 
       {/* 별 */}

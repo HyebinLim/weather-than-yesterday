@@ -65,6 +65,8 @@ export interface OutfitRecommendation {
   baseWindow?: string;
   /** 바깥에 있는 시간 보정 (°C) */
   outdoorAdj?: number;
+  /** 추천 근거 한 줄: "저녁 -10°C 급락 기준으로 골랐어요" */
+  basisLine?: string;
   warmTemp: number;
   personalOffset: number;
   layering: boolean;
@@ -247,7 +249,9 @@ export function recommendOutfit(
   const outdoorAdj = round1(cold - baseFeels - personalOffset);
   const warm = round1(Math.max(...personal));
   const gap = round1(warm - cold);
-  const layering = ws.length > 1 && gap >= LAYERING_GAP;
+  // 하루 체감 차가 크거나, 오전이 가장 추운 때보다 5°C 이상 포근하면 → 겉옷은 최저 기준, 이너는 낮 기준
+  const amMild = personal[0] - cold >= 5;
+  const layering = ws.length > 1 && (gap >= LAYERING_GAP || amMild);
 
   const rain = ws.some(isRainy);
   const snow = ws.some(isSnowy);
@@ -298,8 +302,8 @@ export function recommendOutfit(
       outer = toRec(pickedOuter, PICKED);
     } else if (best) {
       const reasons: string[] = [];
-      if (windy && best.windproof) reasons.push("바람이 강해 한 단계 따뜻하게, 바람을 막아줘요");
-      if (layering) reasons.push(`${Math.round(cold)}°C 시간대 대비, 따뜻할 땐 벗기`);
+      if (windy && best.windproof) reasons.push("바람 강해 한 단계 따뜻하게");
+      if (layering) reasons.push("낮엔 벗기 쉽게");
       const sh = stats[best.id]?.shift ?? 0;
       if (sh >= 1) reasons.push("내 것은 조금 얇은 편이라 감안했어요");
       else if (sh <= -1) reasons.push("내 것은 꽤 따뜻한 편이라 감안했어요");
@@ -325,11 +329,11 @@ export function recommendOutfit(
   // '원피스·치마도 입어요'를 켠 사람은 날짜마다 정해지는 '치마 데이'(약 45%, 아주 추운 날 25%)에 치마나 원피스
   // 레이어링·대중교통·실내가 더운 편: 이너는 실내 기준으로 얇게/중간 두께 (겉옷이 추위를 맡는다)
   const topTemp = layering
-    ? (cold + warm) / 2
+    ? warm + 2 // 이너는 가장 포근한 시간대(낮·실내) 기준
     : layerMode && cold < NO_OUTER_ABOVE
       ? cold + 3 + indoorHot * 1.5
       : cold;
-  const thickTop = (i: CatalogItem) => (layerMode && cold > -8 && i.range[1] <= 9 ? 2 : 0); // 두꺼운 단일 이너는 뒤로
+  const thickTop = (i: CatalogItem) => (layerMode && (cold > -8 || layering) && i.range[1] <= 9 ? 2 : 0); // 두꺼운 단일 이너는 뒤로
   const topPick = bestOf(catalog.of("top"), { ...base, temp: topTemp, penalty: thickTop });
   const skirtPick = bestOf(
     catalog.of("bottom").filter((b) => b.needsLegwear),
@@ -486,7 +490,7 @@ export function recommendOutfit(
   else if (wetShoes && shoesItem?.waterproof && !pickedShoes)
     notes.push(`강수확률 ${maxPop}% — 어그·스웨이드 대신 방수 신발로 골랐어요.`);
   if (windy) notes.push("바람이 강해요 — 같은 기온보다 한 단계 따뜻한 방풍 아우터로 골랐어요.");
-  if (layering) notes.push(`출퇴근 체감 차이 ${Math.round(gap)}°C — 입고 벗기 쉬운 레이어링을 추천해요.`);
+  if (layering) notes.push(`하루 체감 차이 ${Math.round(gap)}°C — 겉옷은 가장 추울 때, 이너는 낮 기준으로 골랐어요.`);
   else if (layerMode && outer && cold < NO_OUTER_ABOVE)
     notes.push(
       indoorHot >= 1
@@ -497,8 +501,19 @@ export function recommendOutfit(
     notes.push(`바깥에 ${profile.outdoor_time === "3h" ? "오래" : "꽤"} 계셔서 더 춥게 보고 골랐어요.`);
   if (cold < 20 && profile.outdoor_time === "10m") notes.push("밖에 잠깐만 계셔서 조금 가볍게 골랐어요.");
 
+  // 근거 한 줄: 하루 중 가장 추운(더운 날은 가장 더운) 때의 실제 체감
+  const hotDay = cold >= 22;
+  const keyIdx = hotDay ? personal.indexOf(Math.max(...personal)) : coldIdx;
+  const keyFeels = Math.round(ws[keyIdx].feels);
+  const when = partOfDay(ws[keyIdx].hours[0] ?? 8);
+  const dropped = !hotDay && keyIdx > 0 && ws[0].feels - ws[keyIdx].feels >= 5;
+  const basisLine = hotDay
+    ? `${when} ${keyFeels}°C 더위 기준으로 골랐어요`
+    : `${when} ${keyFeels}°C${dropped ? " 급락" : ""} 기준으로 골랐어요`;
+
   return {
     effectiveTemp: cold,
+    basisLine,
     baseFeels,
     baseWindow: ws[coldIdx].window,
     outdoorAdj,
@@ -516,6 +531,14 @@ export function recommendOutfit(
     extras,
     notes,
   };
+}
+
+/** 시각(시) → 오전 / 낮 / 저녁 / 밤 */
+export function partOfDay(h: number): string {
+  if (h < 12) return "오전";
+  if (h < 17) return "낮";
+  if (h < 20) return "저녁";
+  return "밤";
 }
 
 /** 피드백 카드/로그용 한 줄 요약: "울코트 · 니트 원피스 · 검정 기모 스타킹 · 롱부츠" */

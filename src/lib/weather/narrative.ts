@@ -7,6 +7,7 @@ import type { HourlyWeather } from "@/lib/types";
 import { hourKey } from "@/lib/time";
 import { isRainy, isSnowy, WIND_GALE, WIND_STRONG, type WindowSummary } from "./summary";
 import { isDusty, PM25_LABEL, type AirQuality } from "./air";
+import { partOfDay } from "@/lib/recommend/engine";
 import { buildTrend, hourCondition, worst, type Condition } from "./trend";
 
 export type Tone = "freezing" | "cold" | "cool" | "mild" | "warm" | "hot";
@@ -30,8 +31,8 @@ export interface Narrative {
   headline: string;
   /** 1층 결론 한 줄: "어제 07:30보다 9°C 추워요" */
   conclusion: string;
-  /** 1층 비교 숫자 (체감): 어제 → 오늘 */
-  compare: { at: string | null; yesterday: number | null; today: number };
+  /** 1층 하루 흐름 숫자 (체감): [오전, 가장 추운/더운 때] — 오늘 값과 어제 같은 시간대 값 */
+  compare: { points: { label: string; today: number; yesterday: number | null }[] };
   badges: Badge[];
   body: string;
   /** 핵심 온도 한 문장 (음성 안내용 — 화면에선 카드로 보여 줌) */
@@ -106,18 +107,21 @@ export function buildNarrative(
     .filter((p): p is readonly [WindowSummary, WindowSummary] => !!p[0] && !!p[1]);
   // 헤드라인과 카드가 같은 숫자를 말하도록: 추운 날은 가장 추울 때끼리, 더운 날은 가장 더울 때끼리 비교
   const hot = fMin >= 22;
-  const key = hot ? fMax : fMin;
-  const ys = pairs.map(([, y]) => y.feels);
-  const yKey = ys.length ? r(hot ? Math.max(...ys) : Math.min(...ys)) : null;
+  // 하루 중 가장 추운(더운 날은 가장 더운) 시간대 — 어제도 '같은 시간대'와 비교
+  let keyIdx = -1;
+  today.forEach((t, i) => {
+    if (t && (keyIdx < 0 || (hot ? t.feels > today[keyIdx]!.feels : t.feels < today[keyIdx]!.feels))) keyIdx = i;
+  });
+  const keyWin = today[keyIdx]!;
+  const key = r(keyWin.feels);
+  const yWin = yesterday[keyIdx] ?? null;
+  const yKey = yWin ? r(yWin.feels) : null;
   const feelsDiff = yKey === null ? null : key - yKey;
   // 같은 시간대의 '기온'도 함께 (체감과 섞이지 않게 따로 표시)
-  const keyWin = ts.reduce((a, b) => ((hot ? b.feels > a.feels : b.feels < a.feels) ? b : a));
   const tKey = r(keyWin.temp);
-  const yWin = pairs.length
-    ? pairs.map(([, y]) => y).reduce((a, b) => ((hot ? b.feels > a.feels : b.feels < a.feels) ? b : a))
-    : null;
   const tY = yWin ? r(yWin.temp) : null;
-  const at = opts.timeLabel ?? null;
+  const multi = ts.length > 1;
+  const at = opts.timeLabel ?? (multi ? partOfDay(keyWin.hours[0] ?? 8) : null);
   const todayLabel = at ? `오늘 ${at}` : hot ? "가장 더울 때" : "가장 추울 때";
   const yLabel = at ? `어제 ${at}` : "어제 이맘때";
 
@@ -158,13 +162,40 @@ export function buildNarrative(
   }
   headline += ` ${emoji}`;
 
-  // ── 1층 결론: 비교 시각을 넣어 한 줄로 ────────────────────────
-  const since = at ? `어제 ${at}` : "어제";
+  // ── 1층 결론 ─────────────────────────────────────────────
+  const warmerWord = (d: number) => (fMin >= 22 ? "더 더워요" : fMin <= 10 ? `${d}°C 덜 추워요` : `${d}°C 따뜻해요`);
   let conclusion: string;
-  if (feelsDiff === null) conclusion = headline.replace(/ \S+$/, "");
-  else if (Math.abs(feelsDiff) <= 1) conclusion = `${since}${at ? "과" : "와"} 체감이 비슷해요`;
-  else if (feelsDiff < 0) conclusion = `${since}보다 ${-feelsDiff}°C ${fMax >= 22 ? "선선해요" : "추워요"}`;
-  else conclusion = `${since}보다 ${feelsDiff}°C ${fMin >= 22 ? "더워요" : fMin <= 10 ? "덜 추워요" : "따뜻해요"}`;
+  let points: Narrative["compare"]["points"];
+  const first = today.findIndex((t) => !!t);
+  if (multi && first >= 0 && keyIdx !== first) {
+    // 하루 흐름: 어제 같은 시간대 대비 오전 + 오후·저녁 급변
+    const amT = r(today[first]!.feels);
+    const amY = yesterday[first] ? r(yesterday[first]!.feels) : null;
+    const amDiff = amY === null ? null : amT - amY;
+    const change = key - amT; // 오전 → 가장 추운(더운) 때
+    const when = at!;
+    const swing =
+      change <= -5 ? `${when}엔 ${-change}°C 뚝 떨어져요` : change >= 5 ? `${when}엔 ${change}°C 올라가요` : null;
+    if (amDiff !== null && Math.abs(amDiff) >= 3) {
+      conclusion =
+        amDiff < 0
+          ? `어제보다 ${-amDiff}°C ${fMax >= 22 ? "선선해요" : "더 추워요"}`
+          : `어제보다 ${fMin >= 22 ? `${amDiff}°C 더 더워요` : warmerWord(amDiff)}`;
+      if (change <= -5) conclusion += `, ${when}엔 더 떨어져요`;
+    } else if (swing) conclusion = amDiff === null ? `오전 ${amT}°, ${swing}` : `오전은 어제와 비슷, ${swing}`;
+    else conclusion = amDiff === null ? headline.replace(/ \S+$/, "") : "어제와 체감이 비슷해요";
+    points = [
+      { label: partOfDay(today[first]!.hours[0] ?? 8), today: amT, yesterday: amY },
+      { label: when, today: key, yesterday: yKey },
+    ];
+  } else {
+    const since = opts.timeLabel ? `어제 ${opts.timeLabel}` : "어제";
+    if (feelsDiff === null) conclusion = headline.replace(/ \S+$/, "");
+    else if (Math.abs(feelsDiff) <= 1) conclusion = `${since}${opts.timeLabel ? "과" : "와"} 체감이 비슷해요`;
+    else if (feelsDiff < 0) conclusion = `${since}보다 ${-feelsDiff}°C ${fMax >= 22 ? "선선해요" : "더 추워요"}`;
+    else conclusion = `${since}보다 ${fMin >= 22 ? `${feelsDiff}°C 더워요` : warmerWord(feelsDiff)}`;
+    points = [{ label: opts.timeLabel ?? (multi ? at! : "오늘"), today: key, yesterday: yKey }];
+  }
   conclusion += ` ${emoji}`;
 
   // ── 2층 특이사항: 눈에 띄는 것만 ───────────────────────────
@@ -225,7 +256,7 @@ export function buildNarrative(
   return {
     headline,
     conclusion,
-    compare: { at, yesterday: yKey, today: key },
+    compare: { points },
     badges,
     body: s.join(" "),
     keyLine,

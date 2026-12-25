@@ -119,6 +119,21 @@ describe("추천 엔진", () => {
     expect(hot.notes.join(" ")).toContain("이너는 얇게");
   });
 
+  it("하루 전체 기준: 저녁 급락이면 겉옷·소품은 저녁, 이너는 낮 기준 + 근거 한 줄", () => {
+    const am = { ...win(0), window: "07:30-08:30", hours: [7, 8] };
+    const pm = { ...win(-2), window: "12:00-17:59", hours: [12, 13, 14, 15, 16, 17] };
+    const night = { ...win(-10, { wind: 8 }), window: "18:00-21:59", hours: [18, 19, 20, 21] };
+    const r = recommendOutfit([am, pm, night], profile({ outdoor_time: "10m" }))!;
+    const only = recommendOutfit([am], profile({ outdoor_time: "10m" }))!;
+    expect(r.basisLine).toBe("저녁 -10°C 급락 기준으로 골랐어요");
+    expect(r.layering).toBe(true);
+    expect(r.flags.windy).toBe(true);
+    expect(BUILTIN_CATALOG.byId[r.outer!.id].range[0]).toBeLessThan(BUILTIN_CATALOG.byId[only.outer!.id].range[0]);
+    expect(r.extras.map((e) => e.id)).toContain("extra_gloves");
+    expect(BUILTIN_CATALOG.byId[r.top!.id].range[1]).toBeGreaterThan(8); // 두꺼운 단일 이너 X
+    expect(only.basisLine).toBe("오전 0°C 기준으로 골랐어요");
+  });
+
   it("초미세먼지 나쁨 이상이면 챙길 것에 마스크, 보통이거나 뺐으면 없음", () => {
     const bad = { pm25: 50, grade: "bad" as const, sido: "서울", dataTime: null };
     const r = recommendOutfit([win(5)], profile(), { air: bad })!;
@@ -175,10 +190,10 @@ describe("추천 엔진", () => {
     expect(calm.outer).not.toBeNull();
   });
 
-  it("출퇴근 체감 차 8°C 이상 → 레이어링", () => {
+  it("오전·저녁 체감 차 8°C 이상 → 레이어링", () => {
     const r = recommendOutfit([win(2), win(12)], profile())!;
     expect(r.layering).toBe(true);
-    expect(r.notes.join()).toContain("레이어링");
+    expect(r.notes.join()).toContain("이너는 낮 기준");
   });
 
   it("더운 날엔 아우터 없음", () => {

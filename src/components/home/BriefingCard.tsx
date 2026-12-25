@@ -54,7 +54,7 @@ export function BriefingCard({ narrative }: { narrative: Narrative | null }) {
     );
   }
 
-  const c = n.compare;
+  const pts = n.compare.points;
   return (
     <section
       className={`relative isolate overflow-hidden rounded-3xl bg-gradient-to-br ${backgroundOf(n.condition, night, n.tone)} p-5 pb-12 text-white [text-shadow:0_1px_3px_rgba(15,23,42,.28)] shadow-lg shadow-slate-900/20 transition-colors duration-700`}
@@ -65,16 +65,35 @@ export function BriefingCard({ narrative }: { narrative: Narrative | null }) {
       <h2 className="pr-16 text-[22px] font-bold leading-snug [text-shadow:0_1px_8px_rgb(0_0_0/0.15)] [word-break:keep-all]">
         {n.conclusion}
       </h2>
-      <p className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-        {c.yesterday !== null && (
-          <>
-            <span className="text-lg font-semibold text-white/75">{c.yesterday}°</span>
+      {pts.length > 1 ? (
+        // 하루 흐름: 오전 0° → 저녁 -10° (아래 줄: 어제 같은 시간대)
+        <div className="mt-1.5 tabular-nums">
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-sm text-white/80">{pts[0].label}</span>
+            <span className="text-2xl font-bold">{pts[0].today}°</span>
             <span aria-hidden className="text-white/60">→</span>
-          </>
-        )}
-        <span className="text-3xl font-bold tracking-tight">{c.today}°</span>
-        <span className="text-xs text-white/75">체감{c.at ? ` · ${c.at} 기준` : ""}</span>
-      </p>
+            <span className="text-sm text-white/80">{pts[1].label}</span>
+            <span className="text-3xl font-bold tracking-tight">{pts[1].today}°</span>
+            <span className="text-xs text-white/75">체감</span>
+          </p>
+          {pts[0].yesterday !== null && pts[1].yesterday !== null && (
+            <p className="text-xs text-white/75">
+              어제 같은 시간 {pts[0].yesterday}° → {pts[1].yesterday}°
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="mt-1.5 flex items-baseline gap-2 tabular-nums">
+          {pts[0].yesterday !== null && (
+            <>
+              <span className="text-lg font-semibold text-white/75">어제 {pts[0].yesterday}°</span>
+              <span aria-hidden className="text-white/60">→</span>
+            </>
+          )}
+          <span className="text-3xl font-bold tracking-tight">{pts[0].today}°</span>
+          <span className="text-xs text-white/75">체감</span>
+        </p>
+      )}
 
       {/* 2층: 눈에 띄는 것만 배지로 (평범하면 아무것도 없음) */}
       {/* 설명 문단은 기본 접힘 (🔊는 전체를 읽어 줌) — 토글은 배지 줄 끝에 */}

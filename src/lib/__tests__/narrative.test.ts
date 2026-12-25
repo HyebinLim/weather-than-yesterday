@@ -13,10 +13,10 @@ describe("문장 브리핑 (짧게)", () => {
     expect(n.headline).toBe("어제보다 체감 4도 덜 추워요 🙂");
     expect(n.body).toContain("단단히 껴입고 나가세요.");
     expect(n.body.split(/(?<=[.!?])\s/).length).toBeGreaterThanOrEqual(2);
-    expect(n.keyLine).toBe("가장 추울 때 체감 -5°C, 기온 -5°C.");
+    expect(n.keyLine).toBe("오늘 오전 체감 -5°C, 기온 -5°C.");
     expect(n.stats.map((x) => [x.label, x.value, x.sub])).toEqual([
-      ["가장 추울 때", "-5°", "체감 · 기온 -5°"],
-      ["어제 이맘때", "-9°", "체감 · 기온 -4°"],
+      ["오늘 오전", "-5°", "체감 · 기온 -5°"],
+      ["어제 오전", "-9°", "체감 · 기온 -4°"],
       ["바람", "약함", "어제랑 비슷"],
       ["비·눈", "없음", undefined],
     ]);
@@ -61,7 +61,7 @@ describe("문장 브리핑 (짧게)", () => {
     expect(n.headline).toBe("어제보다 체감 4도 더 더워요 🥵");
     expect(n.body).toContain("최대한 시원하게 입으세요.");
     expect(n.body.split(/(?<=[.!?])\s/).length).toBeGreaterThanOrEqual(2);
-    expect(n.stats[0]).toMatchObject({ label: "가장 더울 때", value: "31°" });
+    expect(n.stats[0]).toMatchObject({ label: "오늘 오전", value: "31°" });
     expect(n.stats[1]).toMatchObject({ value: "27°", sub: "체감 · 기온 26°" });
     expect(n.tone).toBe("hot");
   });
@@ -97,8 +97,8 @@ describe("3층 헤더: 결론 · 비교 숫자 · 특이사항 배지", () => {
     ({ window: "07:30-08:30", hours: [7, 8], temp: feels, feels, wind: 2, pty: 0, pop: 0, pcp: 0, sno: 0, ...extra }) as WindowSummary;
   it("결론은 비교 시각을 넣어 한 줄, 숫자는 체감 어제 → 오늘", () => {
     const n = buildNarrative([w(-10)], [w(-1)], "2026-12-25", { timeLabel: "07:30" })!;
-    expect(n.conclusion).toBe("어제 07:30보다 9°C 추워요 🥶");
-    expect(n.compare).toEqual({ at: "07:30", yesterday: -1, today: -10 });
+    expect(n.conclusion).toBe("어제 07:30보다 9°C 더 추워요 🥶");
+    expect(n.compare).toEqual({ points: [{ label: "07:30", today: -10, yesterday: -1 }] });
   });
   it("평범한 날은 배지가 없다", () => {
     expect(buildNarrative([w(5)], [w(4)], "2026-12-25", { timeLabel: "07:30" })!.badges).toEqual([]);
@@ -110,5 +110,31 @@ describe("3층 헤더: 결론 · 비교 숫자 · 특이사항 배지", () => {
       air: { pm25: 50, grade: "bad", sido: "서울", dataTime: null },
     })!;
     expect(n.badges.map((b) => `${b.icon} ${b.text}`)).toEqual(["💨 바람 셈", "☂️ 비·눈 30%", "↕ 일교차 9°", "😷 초미세 나쁨"]);
+  });
+});
+
+describe("하루 흐름 결론 (오전 + 오후·저녁 급변)", () => {
+  const at = (h: number, feels: number, extra: Partial<WindowSummary> = {}) =>
+    ({ window: `${h}:00-${h}:59`, hours: [h], temp: feels, feels, wind: 1, pty: 0, pop: 0, pcp: 0, sno: 0, ...extra }) as WindowSummary;
+  it("오전은 비슷하고 저녁에 급락 → '오전은 어제와 비슷, 저녁엔 N°C 뚝'", () => {
+    const n = buildNarrative([at(8, 0), at(13, -2), at(18, -10)], [at(8, 1), at(13, 2), at(18, -1)], D)!;
+    expect(n.conclusion).toBe("오전은 어제와 비슷, 저녁엔 10°C 뚝 떨어져요 🥶");
+    expect(n.compare.points).toEqual([
+      { label: "오전", today: 0, yesterday: 1 },
+      { label: "저녁", today: -10, yesterday: -1 },
+    ]);
+    expect(n.body).toContain("어제 저녁엔 체감 -1°C");
+  });
+  it("오전부터 크게 다르면 '어제보다 N°C 더 추워요'", () => {
+    const n = buildNarrative([at(8, -6), at(13, -3), at(18, -8)], [at(8, 0), at(13, 3), at(18, -2)], D)!;
+    expect(n.conclusion).toMatch(/^어제보다 6°C 더 추워요/);
+  });
+  it("오전이 포근하고 저녁에 더 떨어지면 함께 알려 준다", () => {
+    const n = buildNarrative([at(8, -6), at(13, -3), at(18, -12)], [at(8, 0), at(13, 3), at(18, -2)], D)!;
+    expect(n.conclusion).toBe("어제보다 6°C 더 추워요, 저녁엔 더 떨어져요 🥶");
+  });
+  it("하루 내내 비슷하면 '어제와 체감이 비슷해요'", () => {
+    const n = buildNarrative([at(8, 3), at(13, 5), at(18, 1)], [at(8, 4), at(13, 5), at(18, 2)], D)!;
+    expect(n.conclusion).toMatch(/^어제와 체감이 비슷해요/);
   });
 });

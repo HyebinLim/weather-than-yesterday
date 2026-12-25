@@ -55,10 +55,9 @@ export function OutfitCard({
           내 기준 <b className="text-slate-700 dark:text-slate-200">{Math.round(rec.effectiveTemp)}°C</b>
         </p>
       </div>
-      <p className="truncate text-[11px] text-slate-400 tabular-nums">
-        {[rec.baseFeels !== undefined ? `${baseAt} 체감 ${Math.round(rec.baseFeels)}°` : null, offsetText || null]
-          .filter(Boolean)
-          .join(" · ")}
+      {/* 근거 한 줄 (하루 중 가장 추운 때 기준). 개인 보정 내역은 길게 누르면 */}
+      <p className="truncate text-xs font-medium text-blue-600 dark:text-blue-400 tabular-nums" title={offsetText || undefined}>
+        {rec.basisLine ?? (rec.baseFeels !== undefined ? `${baseAt} 체감 ${Math.round(rec.baseFeels)}°C 기준으로 골랐어요` : "")}
       </p>
       {showProgress && <LearnProgress days={learnedDays} />}
 
