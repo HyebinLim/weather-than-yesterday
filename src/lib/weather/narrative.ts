@@ -6,6 +6,7 @@
 import type { HourlyWeather } from "@/lib/types";
 import { hourKey } from "@/lib/time";
 import { isRainy, isSnowy, WIND_GALE, WIND_STRONG, type WindowSummary } from "./summary";
+import { isDusty, PM25_LABEL, type AirQuality } from "./air";
 import { buildTrend, hourCondition, worst, type Condition } from "./trend";
 
 export type Tone = "freezing" | "cold" | "cool" | "mild" | "warm" | "hot";
@@ -35,6 +36,10 @@ export interface NarrativeOptions {
   hourly?: HourlyWeather;
   /** 지금 시각(KST, 0-23). 이미 지난 시간은 변화 설명에서 뺀다 */
   nowHour?: number;
+  /** 비교 기준 시각 "07:30" — 타일·문장에 "어제 07:30"처럼 표시 (없으면 "이맘때") */
+  timeLabel?: string;
+  /** 초미세먼지 — 나쁨 이상이면 본문에 한 줄 */
+  air?: AirQuality | null;
 }
 
 const r = (n: number) => {
@@ -91,6 +96,16 @@ export function buildNarrative(
   const ys = pairs.map(([, y]) => y.feels);
   const yKey = ys.length ? r(hot ? Math.max(...ys) : Math.min(...ys)) : null;
   const feelsDiff = yKey === null ? null : key - yKey;
+  // 같은 시간대의 '기온'도 함께 (체감과 섞이지 않게 따로 표시)
+  const keyWin = ts.reduce((a, b) => ((hot ? b.feels > a.feels : b.feels < a.feels) ? b : a));
+  const tKey = r(keyWin.temp);
+  const yWin = pairs.length
+    ? pairs.map(([, y]) => y).reduce((a, b) => ((hot ? b.feels > a.feels : b.feels < a.feels) ? b : a))
+    : null;
+  const tY = yWin ? r(yWin.temp) : null;
+  const at = opts.timeLabel ?? null;
+  const todayLabel = at ? `오늘 ${at}` : hot ? "가장 더울 때" : "가장 추울 때";
+  const yLabel = at ? `어제 ${at}` : "어제 이맘때";
 
   // ── 헤드라인 ───────────────────────────────────────────
   let headline: string;
@@ -106,15 +121,19 @@ export function buildNarrative(
     }[tone];
     emoji = tone === "hot" ? "🥵" : tone === "freezing" || tone === "cold" ? "🥶" : "🙂";
   } else if (Math.abs(feelsDiff) <= 1) {
-    headline = pick(["어제랑 비슷한 날씨예요", "어제와 거의 같은 날씨예요"], seed, 0);
+    headline = pick(["어제랑 체감이 비슷해요", "어제와 체감이 거의 같아요"], seed, 0);
     emoji = "🙂";
   } else if (feelsDiff < 0) {
     const n = -feelsDiff;
-    headline = fMax >= 22 ? `어제보다 ${n}도 선선해요` : `어제보다 ${n}도 더 추워요`;
+    headline = fMax >= 22 ? `어제보다 체감 ${n}도 선선해요` : `어제보다 체감 ${n}도 더 추워요`;
     emoji = fMax >= 22 ? "😌" : "🥶";
   } else {
     headline =
-      fMin >= 22 ? `어제보다 ${feelsDiff}도 더 더워요` : fMin <= 10 ? `어제보다 ${feelsDiff}도 덜 추워요` : `어제보다 ${feelsDiff}도 따뜻해요`;
+      fMin >= 22
+        ? `어제보다 체감 ${feelsDiff}도 더 더워요`
+        : fMin <= 10
+          ? `어제보다 체감 ${feelsDiff}도 덜 추워요`
+          : `어제보다 체감 ${feelsDiff}도 따뜻해요`;
     emoji = fMin >= 22 ? "🥵" : "🙂";
   }
   if (snow) emoji = "❄️";
@@ -133,16 +152,10 @@ export function buildNarrative(
   const stats: Stat[] = [
     bigGap
       ? { key: "feels", icon: "🌡️", label: "아침 → 저녁", value: `${am}° → ${pm}°` }
-      : { key: "feels", icon: "🌡️", label: hot ? "가장 더울 때" : "가장 추울 때", value: `${key}°`, sub: "체감" },
+      : { key: "feels", icon: "🌡️", label: todayLabel, value: `${key}°`, sub: `체감 · 기온 ${tKey}°` },
     yKey === null
-      ? { key: "yesterday", icon: "🕒", label: "어제 이맘때", value: "–", sub: "기록 없음" }
-      : {
-          key: "yesterday",
-          icon: "🕒",
-          label: "어제 이맘때",
-          value: `${yKey}°`,
-          sub: key === yKey ? "같아요" : `오늘 ${key > yKey ? "+" : ""}${key - yKey}°`,
-        },
+      ? { key: "yesterday", icon: "🕒", label: yLabel, value: "–", sub: "기록 없음" }
+      : { key: "yesterday", icon: "🕒", label: yLabel, value: `${yKey}°`, sub: `체감 · 기온 ${tY}°` },
     { key: "wind", icon: "💨", label: "바람", value: windWord(wind), sub: windVsYesterday(wind, pairs) },
     {
       key: "precip",
@@ -158,9 +171,9 @@ export function buildNarrative(
   // ── 본문: 2~3문장 — ① 어제와 비교 ② 하늘·비·바람 ③ 옷차림 한마디 ──────────
   const keyLine = bigGap
     ? `아침 체감 ${am}°C에서 저녁 ${pm}°C.`
-    : `가장 ${hot ? "더울" : "추울"} 때 체감 ${key}°C.`;
+    : `${at ? `오늘 ${at}` : `가장 ${hot ? "더울" : "추울"} 때`} 체감 ${key}°C, 기온 ${tKey}°C.`;
   const s: string[] = [];
-  s.push(compareLine(key, yKey, hot, tone, seed));
+  s.push(compareLine(key, yKey, hot, tone, seed, at));
   if (trend?.sentence) s.push(trend.sentence);
   else if (snow) s.push("눈 소식이 있어요, 미끄럼 조심하세요.");
   else if (rain) s.push("비 소식이 있어요, 우산 챙기세요.");
@@ -169,6 +182,7 @@ export function buildNarrative(
   if (wind >= WIND_GALE) s.push("바람이 아주 세니 모자나 후드가 있으면 좋아요.");
   else if (wind >= WIND_STRONG && (trend?.sentence || snow || rain || pop >= 30))
     s.push("바람도 세서 숫자보다 더 춥게 느껴져요.");
+  if (isDusty(opts.air)) s.push(`초미세먼지가 ${PM25_LABEL[opts.air!.grade]}이라 마스크를 챙기세요.`);
   s.push(bigGap ? `아침저녁 차이가 ${Math.abs(pm! - am!)}도라 벗기 쉽게 겹쳐 입으세요.` : adviceOf(fMin, fMax));
 
   return { headline, body: s.join(" "), keyLine, stats, tone, condition, feelsDiff };
@@ -191,7 +205,7 @@ function windVsYesterday(wind: number, pairs: readonly (readonly [WindowSummary,
 }
 
 /** ① 어제 이맘때와 비교 (기록이 없으면 오늘 날씨 한 줄) */
-function compareLine(key: number, yKey: number | null, hot: boolean, tone: Tone, seed: number): string {
+function compareLine(key: number, yKey: number | null, hot: boolean, tone: Tone, seed: number, at: string | null): string {
   if (yKey === null) {
     return {
       freezing: "하루 종일 영하권이라 손끝이 시려요.",
@@ -203,7 +217,7 @@ function compareLine(key: number, yKey: number | null, hot: boolean, tone: Tone,
     }[tone];
   }
   const d = key - yKey;
-  const was = `어제 이맘때는 체감 ${yKey}°C였는데`;
+  const was = `어제 ${at ?? "이맘때"}엔 체감 ${yKey}°C였는데`;
   if (Math.abs(d) <= 1) return pick([`${was} 오늘도 비슷해서 어제 입은 정도면 충분해요.`, "어제랑 거의 같아서 어제 입은 옷 그대로 괜찮아요."], seed, 1);
   if (hot) {
     return d > 0

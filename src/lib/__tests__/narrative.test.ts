@@ -10,13 +10,13 @@ const D = "2026-12-20";
 describe("문장 브리핑 (짧게)", () => {
   it("추운 날은 가장 추운 체감 하나만", () => {
     const n = buildNarrative([w(-5, -5), w(2, 1)], [w(-4, -9), w(-1, -3)], D)!;
-    expect(n.headline).toBe("어제보다 4도 덜 추워요 🙂");
+    expect(n.headline).toBe("어제보다 체감 4도 덜 추워요 🙂");
     expect(n.body).toContain("단단히 껴입고 나가세요.");
     expect(n.body.split(/(?<=[.!?])\s/).length).toBeGreaterThanOrEqual(2);
-    expect(n.keyLine).toBe("가장 추울 때 체감 -5°C.");
+    expect(n.keyLine).toBe("가장 추울 때 체감 -5°C, 기온 -5°C.");
     expect(n.stats.map((x) => [x.label, x.value, x.sub])).toEqual([
-      ["가장 추울 때", "-5°", "체감"],
-      ["어제 이맘때", "-9°", "오늘 +4°"],
+      ["가장 추울 때", "-5°", "체감 · 기온 -5°"],
+      ["어제 이맘때", "-9°", "체감 · 기온 -4°"],
       ["바람", "약함", "어제랑 비슷"],
       ["비·눈", "없음", undefined],
     ]);
@@ -25,7 +25,7 @@ describe("문장 브리핑 (짧게)", () => {
 
   it("바람이 세면 헤드라인과 본문에 한 번씩", () => {
     const n = buildNarrative([w(0, -8, { wind: 8 })], [w(3, 1)], D)!;
-    expect(n.headline).toBe("어제보다 9도 더 추워요, 바람까지 세요 💨");
+    expect(n.headline).toBe("어제보다 체감 9도 더 추워요, 바람까지 세요 💨");
     expect(n.body).toContain("바람이 세서 숫자보다 더 춥게 느껴져요. 단단히 껴입고 나가세요.");
     expect(n.body.split(/(?<=[.!?])\s/).length).toBeGreaterThanOrEqual(2);
     expect(n.stats[2]).toMatchObject({ value: "강함", sub: "어제보다 셈" });
@@ -33,7 +33,7 @@ describe("문장 브리핑 (짧게)", () => {
 
   it("비 소식이 있으면 우산", () => {
     const n = buildNarrative([w(14), w(12, 12, { pty: 1, pop: 80 })], [w(14), w(12)], D)!;
-    expect(n.headline).toMatch(/^어제(랑|와) (비슷한|거의 같은) 날씨예요 ☔$/);
+    expect(n.headline).toMatch(/^어제(랑|와) 체감이 (비슷해요|거의 같아요) ☔$/);
     expect(n.body).toContain("비 소식이 있어요, 우산 챙기세요. 가벼운 겉옷 하나 있으면 좋아요.");
     expect(n.body.split(/(?<=[.!?])\s/).length).toBeGreaterThanOrEqual(2);
     expect(n.stats[3]).toMatchObject({ value: "비", sub: "확률 80%" });
@@ -58,11 +58,11 @@ describe("문장 브리핑 (짧게)", () => {
 
   it("더운 날은 가장 더운 체감 하나만", () => {
     const n = buildNarrative([w(29, 31), w(27, 28)], [w(26, 27), w(24, 25)], D)!;
-    expect(n.headline).toBe("어제보다 4도 더 더워요 🥵");
+    expect(n.headline).toBe("어제보다 체감 4도 더 더워요 🥵");
     expect(n.body).toContain("최대한 시원하게 입으세요.");
     expect(n.body.split(/(?<=[.!?])\s/).length).toBeGreaterThanOrEqual(2);
     expect(n.stats[0]).toMatchObject({ label: "가장 더울 때", value: "31°" });
-    expect(n.stats[1]).toMatchObject({ value: "27°", sub: "오늘 +4°" });
+    expect(n.stats[1]).toMatchObject({ value: "27°", sub: "체감 · 기온 26°" });
     expect(n.tone).toBe("hot");
   });
 
@@ -73,4 +73,21 @@ describe("문장 브리핑 (짧게)", () => {
   });
 
   it("예보가 없으면 null", () => expect(buildNarrative([null, null], [null, null], D)).toBeNull());
+});
+
+describe("기준 시각 라벨 · 미세먼지", () => {
+  it("timeLabel 이 있으면 '오늘 07:30 / 어제 07:30' 으로, 나쁨이면 마스크 한 줄", () => {
+    const w = (feels: number, temp = feels) =>
+      ({ window: "07:30-08:30", hours: [7, 8], temp, feels, wind: 2, pty: 0, pop: 0, pcp: 0, sno: 0 }) as WindowSummary;
+    const n = buildNarrative([w(-10, -9)], [w(-7, -6)], "2026-12-25", {
+      timeLabel: "07:30",
+      air: { pm25: 48, grade: "bad", sido: "서울", dataTime: null },
+    })!;
+    expect(n.stats[0]).toMatchObject({ label: "오늘 07:30", value: "-10°", sub: "체감 · 기온 -9°" });
+    expect(n.stats[1]).toMatchObject({ label: "어제 07:30", value: "-7°", sub: "체감 · 기온 -6°" });
+    expect(n.headline).toContain("어제보다 체감 3도 더 추워요");
+    expect(n.body).toContain("어제 07:30엔 체감 -7°C");
+    expect(n.body).toContain("초미세먼지가 나쁨이라 마스크를 챙기세요.");
+    expect(n.keyLine).toBe("오늘 07:30 체감 -10°C, 기온 -9°C.");
+  });
 });

@@ -28,22 +28,31 @@ export function OutfitCard({
 }) {
   const [open, setOpen] = useState<SwapSlot | null>(null);
   const catalog = useCatalog();
+  // 실제 체감(타일과 같은 값) → 내 기준 체감: 무엇을 더하고 뺐는지 그대로 보여 준다
+  const sign = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n * 10) / 10}`;
   const offsetText = [
-    profile.cold_sensitivity === "cold" ? "추위 -2" : profile.cold_sensitivity === "hot" ? "더위 +2" : null,
-    profile.temp_offset !== 0 ? `학습 ${profile.temp_offset > 0 ? "+" : ""}${profile.temp_offset}` : null,
+    profile.cold_sensitivity === "cold" ? "추위 많이 탐 -2" : profile.cold_sensitivity === "hot" ? "더위 많이 탐 +2" : null,
+    profile.temp_offset !== 0 ? `학습 ${sign(profile.temp_offset)}` : null,
+    rec.outdoorAdj ? `바깥 시간 ${sign(rec.outdoorAdj)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
+  const baseAt = rec.baseWindow?.split("-")[0];
 
   return (
-    <section className="rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-sm">
+    <section className="rounded-3xl bg-white dark:bg-slate-900 p-4 shadow-sm">
       <div className="flex items-start justify-between">
         <div>
           <h2 className="text-lg font-bold">오늘의 추천 코디</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            내 기준 체감 <b className="tabular-nums text-slate-700 dark:text-slate-200">{Math.round(rec.effectiveTemp)}°C</b>
-            {offsetText && ` (${offsetText})`}
+          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            {rec.baseFeels !== undefined && (
+              <>
+                {baseAt} 체감 {Math.round(rec.baseFeels)}° →{" "}
+              </>
+            )}
+            내 기준 <b className="text-slate-700 dark:text-slate-200">{Math.round(rec.effectiveTemp)}°C</b>
           </p>
+          {offsetText && <p className="text-[11px] text-slate-400">{offsetText}</p>}
           <LearnProgress days={learnedDays} />
         </div>
         <div className="flex gap-1">
@@ -54,14 +63,14 @@ export function OutfitCard({
         </div>
       </div>
 
-      <ul className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">
+      <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
         {SLOTS.map(({ key, label }) => {
           const item = rec[key];
           if (!item) {
             if (key !== "outer") return null;
             return (
-              <li key={key} className="flex items-center gap-3 py-3 text-sm text-slate-400">
-                <span className="grid size-11 place-items-center rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xl">✨</span>
+              <li key={key} className="flex items-center gap-3 py-2 text-sm text-slate-400">
+                <span className="grid size-9 place-items-center rounded-xl bg-slate-50 dark:bg-slate-800/60 text-lg">✨</span>
                 <div>
                   <div className="text-xs">{label}</div>
                   <div>{rec.effectiveTemp >= 23 ? "필요 없어요" : "추천할 아우터가 없어요"}</div>
@@ -92,8 +101,8 @@ export function OutfitCard({
       </ul>
 
       {rec.extras.length > 0 && (
-        <div className="mt-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3">
-          <div className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">챙길 것</div>
+        <div className="mt-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-2.5">
+          <div className="mb-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">챙길 것</div>
           <div className="flex flex-wrap gap-2">
             {rec.extras.map((e) => (
               <span key={e.id} className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-900 py-1.5 pl-3 pr-1.5 text-sm shadow-sm">
@@ -114,7 +123,7 @@ export function OutfitCard({
       )}
 
       {rec.notes.length > 0 && (
-        <ul className="mt-3 space-y-1 text-xs text-slate-500 dark:text-slate-400">
+        <ul className="mt-2 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
           {rec.notes.map((n) => (
             <li key={n}>• {n}</li>
           ))}
@@ -178,11 +187,11 @@ function ItemRow({
   const all = [...alts, ...more];
   const shown = q ? all.filter((a) => a.name.replace(/\s/g, "").includes(q)) : showMore ? all : alts;
   return (
-    <li className="py-3">
+    <li className="py-2">
       <div className="flex items-center gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-xl">{item.emoji}</span>
-        <div className="min-w-0 flex-1">
-          <div className="text-xs text-slate-400">{label}</div>
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-50 dark:bg-blue-500/15 text-lg">{item.emoji}</span>
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="text-[11px] text-slate-400">{label}</div>
           <div className="font-semibold">{item.name}</div>
           {item.reason && <div className="text-xs leading-snug text-blue-600 dark:text-blue-400">{item.reason}</div>}
         </div>

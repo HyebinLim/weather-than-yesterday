@@ -26,10 +26,12 @@ const STARS = Array.from({ length: 12 }, (_, i) =>
 );
 const HAZE = [12, 34, 58, 80].map((left, i) => ({ left, delay: i * 0.9 }));
 
-export type Scene = "clear" | "hot" | "partly" | "cloudy" | "rain" | "snow";
+export type Scene = "clear" | "hot" | "frost" | "partly" | "cloudy" | "rain" | "snow";
 
 export function sceneOf(condition: Condition, tone: Tone): Scene {
   if (condition === "clear" && (tone === "hot" || tone === "warm")) return "hot";
+  // 맑아도 영하권이면 따뜻한 해 대신 작고 창백한 겨울 해
+  if (condition === "clear" && (tone === "freezing" || tone === "cold")) return "frost";
   return condition;
 }
 
@@ -45,8 +47,20 @@ function Cloud({ className, tone = "light" }: { className: string; tone?: "light
   );
 }
 
-/** 해 (빛살이 천천히 돈다) */
-function Sun({ hot }: { hot: boolean }) {
+/** 해 (빛살이 천천히 돈다). frost = 영하권의 작고 창백한 겨울 해 */
+function Sun({ hot, frost }: { hot: boolean; frost?: boolean }) {
+  if (frost) {
+    return (
+      <div className="absolute -right-5 -top-5 size-24 opacity-80">
+        <svg viewBox="0 0 100 100" className="absolute inset-0">
+          {Array.from({ length: 8 }, (_, i) => (
+            <rect key={i} x="49" y="6" width="2" height="9" rx="1" fill="rgba(241,245,249,.7)" transform={`rotate(${i * 45} 50 50)`} />
+          ))}
+        </svg>
+        <div className="absolute inset-[30%] rounded-full bg-gradient-to-br from-white to-slate-200 shadow-[0_0_18px_rgba(241,245,249,.6)]" />
+      </div>
+    );
+  }
   return (
     <div className={`absolute ${hot ? "-right-16 -top-16 size-48" : "-right-10 -top-10 size-36"}`}>
       <div className={`absolute inset-0 rounded-full blur-2xl ${hot ? "bg-orange-200/70" : "bg-yellow-100/60"}`} />
@@ -130,19 +144,19 @@ export function WeatherBackdrop({ condition, night, tone }: { condition: Conditi
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       {/* 해 / 달 */}
-      {(scene === "clear" || scene === "hot" || scene === "partly") &&
+      {(scene === "clear" || scene === "hot" || scene === "frost" || scene === "partly") &&
         (night ? (
           <div className="absolute -right-2 -top-2 size-24">
             <div className="absolute inset-0 rounded-full bg-amber-100/20 blur-xl" />
             <div className="absolute inset-4 rounded-full shadow-[inset_-14px_8px_0_0_#fef3c7]" />
           </div>
         ) : (
-          <Sun hot={scene === "hot"} />
+          <Sun hot={scene === "hot"} frost={scene === "frost"} />
         ))}
 
       {/* 별 */}
       {night &&
-        (scene === "clear" || scene === "hot" || scene === "partly") &&
+        (scene === "clear" || scene === "hot" || scene === "frost" || scene === "partly") &&
         STARS.map((s, i) => (
           <span
             key={i}

@@ -65,7 +65,7 @@ export function SpeakButton({ narrative, rec }: { narrative: Narrative; rec: Out
       aria-pressed={speaking}
       aria-label={speaking ? "읽기 멈추기" : "오늘 날씨와 옷차림 들려주기"}
       title={speaking ? "멈추기" : "들려주기"}
-      className="grid size-10 shrink-0 place-items-center rounded-full bg-white/20 text-lg backdrop-blur-sm transition hover:bg-white/30 active:scale-95"
+      className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-base shadow-sm transition active:scale-95 dark:bg-slate-900"
     >
       <span aria-hidden>{speaking ? "⏹" : "🔊"}</span>
     </button>

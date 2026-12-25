@@ -12,6 +12,7 @@
  */
 import type { ColdSensitivity, ItemStats, OuterId, OutdoorTime, Style } from "@/lib/types";
 import { SENSITIVITY_OFFSET } from "@/lib/types";
+import { isDusty, PM25_LABEL, type AirQuality } from "@/lib/weather/air";
 import { round1 } from "@/lib/weather/feelsLike";
 import { isRainy, isSnowy, WIND_STRONG, type WindowSummary } from "@/lib/weather/summary";
 import { BUILTIN_CATALOG, type Catalog, type CatalogItem, type Slot } from "./catalog";
@@ -36,6 +37,8 @@ export interface EngineOptions {
   seed?: string;
   /** 오늘 사용자가 직접 바꾼 옷 (swap_item) — 그 칸은 이 옷으로 고정 */
   picks?: Partial<Record<SwapSlot, string>>;
+  /** 초미세먼지 — '나쁨' 이상이면 챙길 것에 마스크 */
+  air?: AirQuality | null;
 }
 
 /** '오늘은 다른 걸로' 바꿀 수 있는 칸 */
@@ -52,6 +55,11 @@ export interface RecItem {
 export interface OutfitRecommendation {
   /** 개인 보정이 반영된 기준 체감온도(더 추운 시간대) — 피드백 로그의 effective_temp */
   effectiveTemp: number;
+  /** 추천 기준이 된 시간대의 실제 체감(개인 보정 전)과 그 시간대 "07:30-08:30" */
+  baseFeels?: number;
+  baseWindow?: string;
+  /** 바깥에 있는 시간 보정 (°C) */
+  outdoorAdj?: number;
   warmTemp: number;
   personalOffset: number;
   layering: boolean;
@@ -71,6 +79,7 @@ export interface OutfitRecommendation {
 }
 
 export const LAYERING_GAP = 8;
+export const MASK_ID = "extra_mask";
 export const NO_OUTER_ABOVE = 23;
 /** 이 온도(개인 체감) 이상이면 치마·원피스에 스타킹 없이 */
 export const BARE_LEGS_ABOVE = 24;
@@ -198,6 +207,9 @@ export function recommendOutfit(
     return base + outdoorOffset(profile.outdoor_time, base);
   });
   const cold = round1(Math.min(...personal));
+  const coldIdx = personal.indexOf(Math.min(...personal));
+  const baseFeels = round1(ws[coldIdx].feels);
+  const outdoorAdj = round1(cold - baseFeels - personalOffset);
   const warm = round1(Math.max(...personal));
   const gap = round1(warm - cold);
   const layering = ws.length > 1 && gap >= LAYERING_GAP;
@@ -385,6 +397,12 @@ export function recommendOutfit(
     }
   }
 
+  // 초미세먼지 나쁨 이상 → 마스크 (카탈로그 밖 고정 아이템, ✕로 뺄 수 있음)
+  const air = opts.air;
+  if (isDusty(air) && !excluded.has(MASK_ID)) {
+    extras.push({ id: MASK_ID, name: "마스크(KF80 이상)", emoji: "😷", slot: "extra", reason: `초미세먼지 ${PM25_LABEL[air!.grade]}` });
+  }
+
   // ── 안내 문구 ───────────────────────────────────────────
   if (snow) notes.push("눈 예보 — 방수·미끄럼 방지 신발과 어두운 하의를 우선했어요.");
   else if (rain) notes.push("비 예보 — 방수 신발과 어두운 하의를 우선했어요.");
@@ -396,6 +414,9 @@ export function recommendOutfit(
 
   return {
     effectiveTemp: cold,
+    baseFeels,
+    baseWindow: ws[coldIdx].window,
+    outdoorAdj,
     warmTemp: warm,
     personalOffset,
     layering,

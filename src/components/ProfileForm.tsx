@@ -9,9 +9,9 @@ import { learnedStyles } from "@/lib/recommend/engine";
 import { PushToggle } from "./PushToggle";
 
 const SENSITIVITY: { id: ColdSensitivity; label: string; sub: string; emoji: string }[] = [
-  { id: "cold", label: "추위 많이 탐", sub: "-2°C 보정", emoji: "🥶" },
-  { id: "normal", label: "보통", sub: "보정 없음", emoji: "🙂" },
-  { id: "hot", label: "더위 많이 탐", sub: "+2°C 보정", emoji: "🥵" },
+  { id: "cold", label: "추위 많이 탐", sub: "패딩을 빨리 꺼내는 편", emoji: "🥶" },
+  { id: "normal", label: "보통", sub: "남들과 비슷한 편", emoji: "🙂" },
+  { id: "hot", label: "더위 많이 탐", sub: "겨울에도 덜 껴입는 편", emoji: "🥵" },
 ];
 const STYLE_LABEL: Record<Style, string> = { office: "💼 출근·오피스", casual: "👟 캐주얼", sporty: "🏃 스포티" };
 const OUTDOOR: { id: OutdoorTime; label: string; sub: string }[] = [
@@ -140,7 +140,7 @@ export function ProfileForm({ mode }: { mode: "onboarding" | "edit" }) {
             >
               <div className="text-2xl">{s.emoji}</div>
               <div className="mt-1 text-sm font-semibold">{s.label}</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">{s.sub}</div>
+              <div className="mt-0.5 text-[11px] leading-snug text-slate-500 [word-break:keep-all] dark:text-slate-400">{s.sub}</div>
             </button>
           ))}
         </div>

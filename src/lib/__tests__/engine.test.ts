@@ -67,6 +67,19 @@ describe("추천 엔진", () => {
     expect(wornAgain.shoes!.id).toBe(first);
   });
 
+  it("초미세먼지 나쁨 이상이면 챙길 것에 마스크, 보통이거나 뺐으면 없음", () => {
+    const bad = { pm25: 50, grade: "bad" as const, sido: "서울", dataTime: null };
+    const r = recommendOutfit([win(5)], profile(), { air: bad })!;
+    expect(r.extras.find((e) => e.id === "extra_mask")?.reason).toBe("초미세먼지 나쁨");
+    expect(recommendOutfit([win(5)], profile(), { air: { ...bad, pm25: 20, grade: "normal" } })!.extras.map((e) => e.id)).not.toContain("extra_mask");
+    expect(recommendOutfit([win(5)], profile({ excluded_items: ["extra_mask"] }), { air: bad })!.extras.map((e) => e.id)).not.toContain("extra_mask");
+  });
+
+  it("추천 기준 시간대의 실제 체감과 바깥 시간 보정을 알려 준다", () => {
+    const r = recommendOutfit([win(4), { ...win(-2), window: "18:00-18:30" }], profile({ cold_sensitivity: "cold", outdoor_time: "1h" }))!;
+    expect(r).toMatchObject({ baseFeels: -2, baseWindow: "18:00-18:30", personalOffset: -2, outdoorAdj: -1, effectiveTemp: -5 });
+  });
+
   it("스타일은 입은 옷에서 배운다: 기록이 적으면 기본(출근·캐주얼), 운동복을 자주 입으면 스포티", () => {
     expect(learnedStyles({}, BUILTIN_CATALOG)).toBeNull();
     expect(learnedStyles({ bottom_training: { n: 2, shift: 0 } }, BUILTIN_CATALOG)).toBeNull();

@@ -1,10 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import type { TodayError, TodayResponse, WindowCompare } from "@/lib/api-types";
+import type { Basis, TodayError, TodayResponse, TodayView, WindowCompare } from "@/lib/api-types";
 import { loadCatalog } from "@/lib/recommend/catalog-db";
 import { outfitOneLiner, recommendOutfit } from "@/lib/recommend/engine";
 import { supabaseServer } from "@/lib/supabase/server";
 import { kstDate, kstParts, parseWindow } from "@/lib/time";
 import { SENSITIVITY_OFFSET, type UserProfile } from "@/lib/types";
+import { getAirQuality } from "@/lib/weather/air";
 import { DEFAULT_LOCATION, isInKorea, latLonToGrid } from "@/lib/weather/grid";
 import { getTodayWeather, getYesterdayWeather } from "@/lib/weather/service";
 import { buildNarrative } from "@/lib/weather/narrative";
@@ -51,9 +52,13 @@ export async function GET(req: NextRequest) {
   const today = kstDate(now);
   const yesterdayDate = kstDate(now, -1);
 
-  let todayW, yesterdayW;
+  let todayW, yesterdayW, air;
   try {
-    [todayW, yesterdayW] = await Promise.all([getTodayWeather(lat, lon, now), getYesterdayWeather(lat, lon, now)]);
+    [todayW, yesterdayW, air] = await Promise.all([
+      getTodayWeather(lat, lon, now),
+      getYesterdayWeather(lat, lon, now),
+      getAirQuality(lat, lon), // 실패하면 null (미세먼지 없이 진행)
+    ]);
   } catch (e) {
     return err({ error: "weather_unavailable", message: (e as Error).message }, 502);
   }
@@ -63,7 +68,7 @@ export async function GET(req: NextRequest) {
     { label: "출근", window: profile.morning_window },
     { label: "퇴근", window: profile.evening_window },
   ];
-  const windows: WindowCompare[] = windowDefs.map(({ label, window }) => {
+  const compareAt = (label: string, window: string): WindowCompare => {
     const t = summarizeWindow(todayW.hourly, window);
     return {
       label,
@@ -72,7 +77,8 @@ export async function GET(req: NextRequest) {
       yesterday: yesterdayW ? summarizeWindow(yesterdayW.hourly, window) : null,
       personalFeels: t ? Math.round((t.feels + personalOffset) * 10) / 10 : null,
     };
-  });
+  };
+  const windows: WindowCompare[] = windowDefs.map(({ label, window }) => compareAt(label, window));
 
   const catalog = await loadCatalog(supabase);
   // 오늘 '오늘은 다른 걸로' 바꾼 옷 (0007 전이면 컬럼이 없어 에러 → 무시)
@@ -82,13 +88,35 @@ export async function GET(req: NextRequest) {
     .eq("user_id", user.id)
     .eq("date", today)
     .maybeSingle<{ swaps: Record<string, string> | null }>();
-  const recommendation = recommendOutfit(
-    windows.map((w) => w.today),
-    profile,
-    { catalog, seed: today, picks: swapRow?.swaps ?? undefined },
-  );
-
   const kp = kstParts(now);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const nowCmp = compareAt("지금", `${pad(kp.hour)}:00-${pad(kp.hour)}:59`);
+  const engineOpts = { catalog, seed: today, picks: swapRow?.swaps ?? undefined, air };
+
+  // 기준 시간 3가지: 첫 외출(기본, 출근~퇴근 전체로 코디) / 귀가 / 지금 — 탭 전환이 즉시 되도록 한 번에 계산
+  const viewDefs: { basis: Basis; label: string; time: string; primary: WindowCompare; recWindows: WindowCompare[] }[] = [
+    { basis: "morning", label: "첫 외출", time: profile.morning_window.split("-")[0], primary: windows[0], recWindows: windows },
+    { basis: "evening", label: "귀가", time: profile.evening_window.split("-")[0], primary: windows[1], recWindows: [windows[1]] },
+    { basis: "now", label: "지금", time: `${pad(kp.hour)}:${pad(kp.minute)}`, primary: nowCmp, recWindows: [nowCmp] },
+  ];
+  const views = Object.fromEntries(
+    viewDefs.map((v): [Basis, TodayView] => [
+      v.basis,
+      {
+        basis: v.basis,
+        label: v.label,
+        time: v.time,
+        narrative: buildNarrative([v.primary.today], [v.primary.yesterday], today, {
+          hourly: todayW.hourly,
+          nowHour: kp.hour,
+          timeLabel: v.time,
+          air,
+        }),
+        recommendation: recommendOutfit(v.recWindows.map((w) => w.today), profile, engineOpts),
+      },
+    ]),
+  ) as Record<Basis, TodayView>;
+  const recommendation = views.morning.recommendation;
   const eveningOver = kp.hour * 60 + kp.minute >= parseWindow(profile.evening_window).end;
 
   // 오늘 추천을 로그로 남김 (내일 아침 피드백 대상). 피드백 컬럼은 건드리지 않는다.
@@ -125,14 +153,13 @@ export async function GET(req: NextRequest) {
   const body: TodayResponse = {
     date: today,
     location: { lat, lon, nx, ny, usedDefault },
-    narrative: buildNarrative(
-      windows.map((w) => w.today),
-      windows.map((w) => w.yesterday),
-      today,
-      { hourly: todayW.hourly, nowHour: kp.hour },
-    ),
+    narrative: views.morning.narrative,
     windows,
     recommendation,
+    views,
+    air: air ?? null,
+    // 하단 1탭 피드백: 위 피드백 카드가 없을 때 오늘 추천에 바로 (첫날·게스트도 루프를 체감)
+    quickFeedback: !fbLog && todayLog ? { date: today, when: "today" } : null,
     pendingFeedback: fbLog
       ? {
           date: fbLog.date,

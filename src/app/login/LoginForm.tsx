@@ -121,6 +121,12 @@ export function LoginForm({ initialError }: { initialError?: string }) {
       >
         {busy ? "잠시만요…" : mode === "login" ? "로그인" : "가입하고 시작하기"}
       </button>
+      <a
+        href="/try"
+        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-50 py-3 text-sm font-semibold text-amber-800 transition active:scale-[.98] dark:bg-amber-500/10 dark:text-amber-200"
+      >
+        👀 로그인 없이 둘러보기
+      </a>
     </form>
   );
 }
