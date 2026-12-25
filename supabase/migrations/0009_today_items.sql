@@ -2,7 +2,7 @@
 --  - today_items: {"extra_hot_pack": "add", "leg_knee_socks": "add", "extra_umbrella": "remove"}
 --  - add: 추천에 없던 것도 오늘 코디에 넣는다(바지 안 니삭스 등), 피드백 때 '입은 옷'으로 학습
 --  - remove: 오늘만 빼기 (영구 제외 '나 이거 없어'와 다름). 같은 날 처음 뺄 때만 skip +1
---  - "slot:outer" / "slot:legwear": remove 면 오늘은 그 항목(줄) 자체를 뺀다 (여름엔 양말·스타킹 줄 없이 등)
+--  - "slot:outer|top|bottom|legwear|shoes": remove 면 오늘은 그 항목(줄) 자체를 뺀다 (여름엔 양말·스타킹 줄 없이 등)
 -- 0008 다음에 실행하세요. 여러 번 실행해도 안전합니다.
 
 alter table public.outfit_feedback_logs
@@ -18,7 +18,7 @@ declare
 begin
   if v_uid is null then raise exception 'not authenticated'; end if;
   if p_state not in ('add', 'remove', 'clear') then raise exception 'bad state %', p_state; end if;
-  if p_item not in ('extra_mask', 'slot:outer', 'slot:legwear') and not exists (select 1 from public.clothing_items where id = p_item and active) then
+  if p_item not in ('extra_mask', 'slot:outer', 'slot:top', 'slot:bottom', 'slot:legwear', 'slot:shoes') and not exists (select 1 from public.clothing_items where id = p_item and active) then
     raise exception 'unknown item %', p_item;
   end if;
 

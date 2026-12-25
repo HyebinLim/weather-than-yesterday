@@ -155,6 +155,14 @@ describe("추천 엔진", () => {
     expect(recommendOutfit([win(27)], profile())!.legwear).toBeNull(); // 여름엔 줄 자체가 없다
   });
 
+    it("어떤 항목이든 오늘만 넣고 뺄 수 있다 (여름에 가디건 넣기, 신발 빼기)", () => {
+    const r = recommendOutfit([win(27)], profile(), { todayItems: { cardigan: "add", "slot:shoes": "remove", "slot:bottom": "remove" } })!;
+    expect(r.outer).toMatchObject({ id: "cardigan", checked: true, reason: "직접 추가" });
+    expect(r.shoes).toBeNull();
+    expect(r.bottom).toBeNull();
+    expect(r.top).not.toBeNull();
+  });
+
     it("자주 챙긴 건 더 일찍, 바지 안에 자주 신는 양말은 추운 날 먼저", () => {
     expect(recommendOutfit([win(-7)], profile())!.extras.map((e) => e.id)).not.toContain("extra_hot_pack");
     const r = recommendOutfit([win(-7)], profile({ item_stats: { extra_hot_pack: { n: 3, shift: 0 }, leg_black_tights_thick: { n: 2, shift: 0 } } }))!;

@@ -78,7 +78,7 @@ export interface OutfitRecommendation {
   flags: { rain: boolean; snow: boolean; windy: boolean };
   outer: RecItem | null;
   /** 오늘 직접 뺀 항목(줄) — 화면에서 '＋ 다시 넣기' */
-  removedSlots?: ("outer" | "legwear")[];
+  removedSlots?: ("outer" | "top" | "bottom" | "legwear" | "shoes")[];
   /** 상의 또는 원피스(slot: "onepiece" — 이때 bottom 은 null) */
   top: RecItem | null;
   bottom: RecItem | null;
@@ -293,7 +293,7 @@ export function recommendOutfit(
   // 오늘 직접 챙긴·뺀 것. "slot:outer"/"slot:legwear" remove = 오늘은 그 항목(줄) 자체를 뺀다
   const today = opts.todayItems ?? {};
   const removedToday = (id: string) => today[id] === "remove";
-  const removedSlots = (["outer", "legwear"] as const).filter((k) => removedToday(`slot:${k}`));
+  const removedSlots = (["outer", "top", "bottom", "legwear", "shoes"] as const).filter((k) => removedToday(`slot:${k}`));
 
   // ── 아우터 ───────────────────────────────────────────────
   let outer: RecItem | null = null;
@@ -448,7 +448,7 @@ export function recommendOutfit(
   });
   const pickedShoes = picked("shoes", ["shoes"]);
   const shoesItem = pickedShoes ?? shoesRanked[0]?.item ?? null;
-  const shoes = shoesItem
+  let shoes = shoesItem
     ? toRec(
         shoesItem,
         pickedShoes
@@ -555,6 +555,22 @@ export function recommendOutfit(
   const basisLine = hotDay
     ? `${when} ${keyFeels}°C 더위 기준으로 골랐어요`
     : `${when} ${keyFeels}°C${dropped ? " 급락" : ""} 기준으로 골랐어요`;
+
+  // 어떤 항목이든 오늘만 직접 넣고(add) 뺄(slot:… remove) 수 있다
+  const slotOf = (id: string) => {
+    const sl = catalog.byId[id]?.slot;
+    return sl === "onepiece" ? "top" : sl;
+  };
+  const addedFor = (k: string) => {
+    const id = Object.keys(today).find((x) => today[x] === "add" && slotOf(x) === k);
+    return id ? { ...toRec(catalog.byId[id], "직접 추가"), checked: true } : null;
+  };
+  const applyToday = (k: (typeof removedSlots)[number], cur: RecItem | null) =>
+    addedFor(k) ?? (removedSlots.includes(k) ? null : cur);
+  outer = applyToday("outer", outer);
+  top = applyToday("top", top);
+  bottom = top?.slot === "onepiece" && !addedFor("bottom") ? null : applyToday("bottom", bottom);
+  shoes = applyToday("shoes", shoes);
 
   return {
     effectiveTemp: cold,
