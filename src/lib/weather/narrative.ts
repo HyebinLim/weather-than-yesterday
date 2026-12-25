@@ -19,8 +19,20 @@ export interface Stat {
   sub?: string;
 }
 
+/** 2층 특이사항 배지 (평범한 조건은 만들지 않는다) */
+export interface Badge {
+  key: "wind" | "precip" | "gap" | "dust";
+  icon: string;
+  text: string;
+}
+
 export interface Narrative {
   headline: string;
+  /** 1층 결론 한 줄: "어제 07:30보다 9°C 추워요" */
+  conclusion: string;
+  /** 1층 비교 숫자 (체감): 어제 → 오늘 */
+  compare: { at: string | null; yesterday: number | null; today: number };
+  badges: Badge[];
   body: string;
   /** 핵심 온도 한 문장 (음성 안내용 — 화면에선 카드로 보여 줌) */
   keyLine: string;
@@ -40,6 +52,8 @@ export interface NarrativeOptions {
   timeLabel?: string;
   /** 초미세먼지 — 나쁨 이상이면 본문에 한 줄 */
   air?: AirQuality | null;
+  /** 하루(첫 외출~귀가) 체감 차 — 8°C 이상이면 '일교차' 배지 */
+  dayGap?: number;
 }
 
 const r = (n: number) => {
@@ -144,6 +158,29 @@ export function buildNarrative(
   }
   headline += ` ${emoji}`;
 
+  // ── 1층 결론: 비교 시각을 넣어 한 줄로 ────────────────────────
+  const since = at ? `어제 ${at}` : "어제";
+  let conclusion: string;
+  if (feelsDiff === null) conclusion = headline.replace(/ \S+$/, "");
+  else if (Math.abs(feelsDiff) <= 1) conclusion = `${since}${at ? "과" : "와"} 체감이 비슷해요`;
+  else if (feelsDiff < 0) conclusion = `${since}보다 ${-feelsDiff}°C ${fMax >= 22 ? "선선해요" : "추워요"}`;
+  else conclusion = `${since}보다 ${feelsDiff}°C ${fMin >= 22 ? "더워요" : fMin <= 10 ? "덜 추워요" : "따뜻해요"}`;
+  conclusion += ` ${emoji}`;
+
+  // ── 2층 특이사항: 눈에 띄는 것만 ───────────────────────────
+  const badges: Badge[] = [];
+  const yWind = pairs.length ? Math.max(...pairs.map(([, y]) => y.wind)) : null;
+  if (wind >= WIND_GALE) badges.push({ key: "wind", icon: "💨", text: "강풍" });
+  else if (wind >= WIND_STRONG) badges.push({ key: "wind", icon: "💨", text: "바람 셈" });
+  else if (yWind !== null && wind >= 4 && wind - yWind >= 3) badges.push({ key: "wind", icon: "💨", text: "어제보다 바람 셈" });
+  const precipSoon = trend?.precip ?? null;
+  if (snow || precipSoon === "snow") badges.push({ key: "precip", icon: "❄️", text: pop >= 30 ? `눈 ${pop}%` : "눈" });
+  else if (rain || precipSoon === "rain") badges.push({ key: "precip", icon: "☂️", text: pop >= 30 ? `비 ${pop}%` : "비" });
+  else if (pop >= 30) badges.push({ key: "precip", icon: "☂️", text: `비·눈 ${pop}%` });
+  const gapDeg = r(Math.max(opts.dayGap ?? 0, ts.length > 1 ? fMax - fMin : 0));
+  if (gapDeg >= 8) badges.push({ key: "gap", icon: "↕", text: `일교차 ${gapDeg}°` });
+  if (isDusty(opts.air)) badges.push({ key: "dust", icon: "😷", text: `초미세 ${PM25_LABEL[opts.air!.grade]}` });
+
   // ── 미니 카드: 체감 / 어제 이맘때 / 바람 / 비·눈 ─────────────────
   const am = ts.length > 1 ? r(ts[0].feels) : null;
   const pm = ts.length > 1 ? r(ts[ts.length - 1].feels) : null;
@@ -185,7 +222,18 @@ export function buildNarrative(
   if (isDusty(opts.air)) s.push(`초미세먼지가 ${PM25_LABEL[opts.air!.grade]}이라 마스크를 챙기세요.`);
   s.push(bigGap ? `아침저녁 차이가 ${Math.abs(pm! - am!)}도라 벗기 쉽게 겹쳐 입으세요.` : adviceOf(fMin, fMax));
 
-  return { headline, body: s.join(" "), keyLine, stats, tone, condition, feelsDiff };
+  return {
+    headline,
+    conclusion,
+    compare: { at, yesterday: yKey, today: key },
+    badges,
+    body: s.join(" "),
+    keyLine,
+    stats,
+    tone,
+    condition,
+    feelsDiff,
+  };
 }
 
 function windWord(w: number) {

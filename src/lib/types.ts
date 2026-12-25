@@ -2,7 +2,10 @@ export type ColdSensitivity = "cold" | "normal" | "hot";
 export type Style = "office" | "casual" | "sporty";
 export type OuterId = string; // 카탈로그(DB)의 outer id
 /** 옷마다 학습: n 입은 횟수, shift 따뜻함 보정, skip "오늘은 다른 걸로" 건너뛴 횟수 */
-export type ItemStats = Record<string, { n: number; shift: number; skip?: number }>;
+/** 옷마다 학습: n 입은 횟수, shift 따뜻함 보정, skip 바꾼 횟수, pt '바꾸기'로 고른 날의 기준 체감(최근 6번) */
+export type ItemStats = Record<string, { n: number; shift: number; skip?: number; pt?: number[] }>;
+/** 피드백 세부 태그로 배운 것 (0~3): 손발·목이 시린 편 / 실내에서 더운 편 */
+export type Comfort = { extremities?: number; indoor_hot?: number };
 export type Feedback = "ok" | "cold" | "hot";
 /** 한 번 나갈 때 바깥에 있는 시간 */
 export type OutdoorTime = "10m" | "30m" | "1h" | "3h";
@@ -21,6 +24,7 @@ export interface UserProfile {
   skirt_ok: boolean;
   /** 입은 옷으로 학습: { 옷 id: { n: 입은 횟수, shift: 따뜻함 보정 °C } } */
   item_stats: ItemStats;
+  comfort?: Comfort | null;
   lat: number | null;
   lon: number | null;
   onboarded_at: string | null;

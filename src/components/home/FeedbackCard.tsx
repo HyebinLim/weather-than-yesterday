@@ -3,13 +3,10 @@ import { useState } from "react";
 import type { TodayResponse, WornSlot } from "@/lib/api-types";
 import type { Catalog, CatalogItem } from "@/lib/recommend/catalog";
 import { useCatalog } from "@/lib/recommend/use-catalog";
+import type { FeedbackDetail } from "@/lib/comfort-local";
 import type { Feedback, ItemStats } from "@/lib/types";
+import { FeedbackButtons } from "./FeedbackButtons";
 
-const OPTIONS: { id: Feedback; label: string; emoji: string }[] = [
-  { id: "ok", label: "딱 맞았어", emoji: "👌" },
-  { id: "cold", label: "좀 추웠어", emoji: "🥶" },
-  { id: "hot", label: "좀 더웠어", emoji: "🥵" },
-];
 const SLOTS: { slot: WornSlot; label: string }[] = [
   { slot: "outer", label: "아우터" },
   { slot: "top", label: "상의" },
@@ -128,9 +125,8 @@ export function FeedbackCard({
   pending: NonNullable<TodayResponse["pendingFeedback"]>;
   itemStats: ItemStats;
   skirtOk: boolean;
-  onSubmit: (date: string, fb: Feedback, worn: Worn) => Promise<void>;
+  onSubmit: (date: string, fb: Feedback, worn: Worn, detail?: FeedbackDetail) => Promise<void>;
 }) {
-  const [sending, setSending] = useState<Feedback | null>(null);
   const [different, setDifferent] = useState(false);
   const [worn, setWorn] = useState<Worn>({});
   const [open, setOpen] = useState<WornSlot | null>(null);
@@ -211,27 +207,17 @@ export function FeedbackCard({
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        {OPTIONS.map((o) => (
-          <button
-            key={o.id}
-            disabled={sending !== null}
-            onClick={async () => {
-              setSending(o.id);
-              // 추천과 같은 걸 골랐으면 바꾼 게 아니다
-              const changed = Object.fromEntries(
-                Object.entries(worn).filter(([slot, id]) => id !== recId(slot as WornSlot)),
-              ) as Worn;
-              await onSubmit(pending.date, o.id, different ? changed : {});
-            }}
-            className={`rounded-2xl bg-white py-2.5 text-sm font-medium shadow-sm transition active:scale-95 disabled:opacity-50 dark:bg-slate-900 ${
-              sending === o.id ? "ring-2 ring-amber-400" : ""
-            }`}
-          >
-            <span className="mr-1">{o.emoji}</span>
-            {o.label}
-          </button>
-        ))}
+      <div className="mt-3">
+        <FeedbackButtons
+          size="md"
+          onPick={async (fb, detail) => {
+            // 추천과 같은 걸 골랐으면 바꾼 게 아니다
+            const changed = Object.fromEntries(
+              Object.entries(worn).filter(([slot, id]) => id !== recId(slot as WornSlot)),
+            ) as Worn;
+            await onSubmit(pending.date, fb, different ? changed : {}, detail);
+          }}
+        />
       </div>
     </section>
   );

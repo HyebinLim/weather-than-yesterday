@@ -156,7 +156,7 @@ values
   ('shoes_ankle_boots', 'shoes', '앵클부츠', '👢', -3, 14, array['office','casual']::text[], false, false, false, false, null, 1160),
   ('shoes_boots', 'shoes', '워커·첼시 부츠', '🥾', -15, 8, array['casual','office']::text[], false, false, false, false, null, 1170),
   ('shoes_long_boots', 'shoes', '롱부츠', '👢', -10, 10, array['office','casual']::text[], false, false, false, false, null, 1180),
-  ('shoes_winter_boots', 'shoes', '방한화·어그', '🥾', -30, -3, array['casual','sporty']::text[], false, false, false, false, null, 1190),
+  ('shoes_winter_boots', 'shoes', '방한화·어그', '🥾', -30, -3, array['casual','sporty']::text[], false, false, true, false, null, 1190),
   ('shoes_waterproof', 'shoes', '방수 스니커즈(고어텍스)', '💧', -30, 30, array['casual','sporty','office']::text[], false, true, false, false, null, 1200),
   ('shoes_rain_boots', 'shoes', '레인부츠', '🌧️', -5, 45, array['casual','office']::text[], false, true, false, false, null, 1210),
   ('shoes_waterproof_boots', 'shoes', '방수 부츠(미끄럼 방지)', '❄️', -30, 10, array['casual','office','sporty']::text[], false, true, false, false, null, 1220),

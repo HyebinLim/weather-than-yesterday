@@ -91,3 +91,24 @@ describe("기준 시각 라벨 · 미세먼지", () => {
     expect(n.keyLine).toBe("오늘 07:30 체감 -10°C, 기온 -9°C.");
   });
 });
+
+describe("3층 헤더: 결론 · 비교 숫자 · 특이사항 배지", () => {
+  const w = (feels: number, extra: Partial<WindowSummary> = {}) =>
+    ({ window: "07:30-08:30", hours: [7, 8], temp: feels, feels, wind: 2, pty: 0, pop: 0, pcp: 0, sno: 0, ...extra }) as WindowSummary;
+  it("결론은 비교 시각을 넣어 한 줄, 숫자는 체감 어제 → 오늘", () => {
+    const n = buildNarrative([w(-10)], [w(-1)], "2026-12-25", { timeLabel: "07:30" })!;
+    expect(n.conclusion).toBe("어제 07:30보다 9°C 추워요 🥶");
+    expect(n.compare).toEqual({ at: "07:30", yesterday: -1, today: -10 });
+  });
+  it("평범한 날은 배지가 없다", () => {
+    expect(buildNarrative([w(5)], [w(4)], "2026-12-25", { timeLabel: "07:30" })!.badges).toEqual([]);
+  });
+  it("바람·강수 30%·일교차·미세먼지만 배지로", () => {
+    const n = buildNarrative([w(5, { wind: 8, pop: 30 })], [w(4)], "2026-12-25", {
+      timeLabel: "07:30",
+      dayGap: 9,
+      air: { pm25: 50, grade: "bad", sido: "서울", dataTime: null },
+    })!;
+    expect(n.badges.map((b) => `${b.icon} ${b.text}`)).toEqual(["💨 바람 셈", "☂️ 비·눈 30%", "↕ 일교차 9°", "😷 초미세 나쁨"]);
+  });
+});

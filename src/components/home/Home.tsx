@@ -11,6 +11,7 @@ import { FeedbackCard, type Worn } from "./FeedbackCard";
 import { OutfitCard } from "./OutfitCard";
 import { QuickFeedbackBar } from "./QuickFeedbackBar";
 import { SpeakButton } from "./SpeakButton";
+import { bumpLocalComfort, comfortQuery, readLocalComfort, type FeedbackDetail } from "@/lib/comfort-local";
 import type { RecItem, SwapSlot } from "@/lib/recommend/engine";
 
 type Coords = { lat: number; lon: number } | null;
@@ -38,7 +39,8 @@ export function Home() {
 
   const load = useCallback(
     async (c: Coords) => {
-      const qs = c ? `?lat=${c.lat}&lon=${c.lon}` : "";
+      const params = [c ? `lat=${c.lat}&lon=${c.lon}` : "", comfortQuery()].filter(Boolean).join("&");
+      const qs = params ? `?${params}` : "";
       const res = await fetch(`/api/today${qs}`, { cache: "no-store" });
       if (res.status === 401) return router.replace("/login");
       if (res.status === 409) return router.replace("/onboarding");
@@ -86,16 +88,29 @@ export function Home() {
     await reload();
   }
 
-  async function sendFeedback(date: string, fb: Feedback, worn: Worn) {
+  async function sendFeedback(date: string, fb: Feedback, worn: Worn, detail?: FeedbackDetail) {
     const before = data?.profile.temp_offset ?? 0;
     // 추천대로 입었으면 바꾼 옷 없이 호출 (예전 마이그레이션에서도 동작)
     const changed = Object.keys(worn).length > 0;
-    const args = changed ? { p_date: date, p_feedback: fb, p_worn: worn } : { p_date: date, p_feedback: fb };
-    const { data: after, error } = await supabaseBrowser().rpc("submit_outfit_feedback", args);
+    const args: Record<string, unknown> = { p_date: date, p_feedback: fb };
+    if (changed) args.p_worn = worn;
+    const sb = supabaseBrowser();
+    let res = await sb.rpc("submit_outfit_feedback", detail ? { ...args, p_detail: detail } : args);
+    if (res.error && detail) {
+      // 0008 SQL 전: 세부 태그는 기기에 저장하고, 손발·실내만이면 전체 보정을 건드리지 않게 '딱 맞았어'로 기록
+      const local = detail === "extremities" || detail === "indoor";
+      res = await sb.rpc("submit_outfit_feedback", local ? { ...args, p_feedback: "ok" } : args);
+      if (!res.error) bumpLocalComfort(fb, detail);
+    } else if (!res.error && !detail && readLocalComfort()) bumpLocalComfort(fb);
+    const { data: after, error } = res;
     if (error) return flash("저장하지 못했어요.");
     const delta = typeof after === "number" ? after - before : 0;
     flash(
-      delta < 0
+      detail === "extremities"
+        ? "아우터는 그대로, 장갑·목도리를 더 일찍 챙겨 드릴게요"
+        : detail === "indoor"
+          ? "겉옷은 그대로, 안에 입는 옷을 더 얇게 골라 드릴게요"
+          : delta < 0
         ? "다음부터 1°C 더 따뜻하게 입혀 드릴게요"
         : delta > 0
           ? "다음부터 1°C 더 가볍게 입혀 드릴게요"
@@ -136,13 +151,6 @@ export function Home() {
 
       {data && (
         <>
-          {data.pendingFeedback && <FeedbackCard
-              key={data.pendingFeedback.date}
-              pending={data.pendingFeedback}
-              itemStats={data.profile.item_stats}
-              skirtOk={data.profile.skirt_ok}
-              onSubmit={sendFeedback}
-            />}
           {data.views && (
             <BasisChips
               views={data.views}
@@ -153,17 +161,34 @@ export function Home() {
           )}
           <BriefingCard narrative={view?.narrative ?? null} />
           {view?.recommendation ? (
-            <OutfitCard rec={view.recommendation} profile={data.profile} learnedDays={data.learnedDays} onExclude={excludeItem} onSwap={swapItem} />
+            <OutfitCard
+              rec={view.recommendation}
+              profile={data.profile}
+              learnedDays={data.learnedDays}
+              showProgress={!data.quickFeedback}
+              onExclude={excludeItem}
+              onSwap={swapItem}
+            />
           ) : (
             <div className="rounded-3xl bg-white dark:bg-slate-900 p-5 text-sm text-slate-500 dark:text-slate-400 shadow-sm">
               외출 시간대의 예보가 아직 없어요. 설정에서 시간대를 확인해 주세요.
             </div>
           )}
+          {/* 결론 → 특이사항 → 코디를 먼저 보고, 피드백은 그 아래에서 */}
+          {data.pendingFeedback && (
+            <FeedbackCard
+              key={data.pendingFeedback.date}
+              pending={data.pendingFeedback}
+              itemStats={data.profile.item_stats}
+              skirtOk={data.profile.skirt_ok}
+              onSubmit={sendFeedback}
+            />
+          )}
           {data.quickFeedback && (
             <QuickFeedbackBar
               when={data.quickFeedback.when}
               learnedDays={data.learnedDays}
-              onSubmit={(fb) => sendFeedback(data.quickFeedback!.date, fb, {})}
+              onSubmit={(fb, detail) => sendFeedback(data.quickFeedback!.date, fb, {}, detail)}
             />
           )}
         </>

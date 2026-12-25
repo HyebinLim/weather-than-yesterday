@@ -17,16 +17,24 @@ export function OutfitCard({
   rec,
   profile,
   learnedDays,
+  showProgress = true,
   onExclude,
   onSwap,
 }: {
   rec: OutfitRecommendation;
   profile: TodayResponse["profile"];
   learnedDays: number;
+  /** 하단 피드백 바가 n/14 를 보여 줄 땐 여기선 숨김 (중복 표시 X) */
+  showProgress?: boolean;
   onExclude: (id: string, name: string) => void;
   onSwap: (slot: SwapSlot, from: RecItem, to: RecItem) => void;
 }) {
   const [open, setOpen] = useState<SwapSlot | null>(null);
+  const [allExtras, setAllExtras] = useState(false);
+  const [allNotes, setAllNotes] = useState(false);
+  const TOP_EXTRAS = 3; // 오늘 꼭 필요한 것만 먼저 (엔진이 중요한 순서로 정렬)
+  const extras = allExtras ? rec.extras : rec.extras.slice(0, TOP_EXTRAS);
+  const notes = allNotes ? rec.notes : rec.notes.slice(0, 1);
   const catalog = useCatalog();
   // 실제 체감(타일과 같은 값) → 내 기준 체감: 무엇을 더하고 뺐는지 그대로 보여 준다
   const sign = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n * 10) / 10}`;
@@ -41,27 +49,18 @@ export function OutfitCard({
 
   return (
     <section className="rounded-3xl bg-white dark:bg-slate-900 p-4 shadow-sm">
-      <div className="flex items-start justify-between">
-        <div>
-          <h2 className="text-lg font-bold">오늘의 추천 코디</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {rec.baseFeels !== undefined && (
-              <>
-                {baseAt} 체감 {Math.round(rec.baseFeels)}° →{" "}
-              </>
-            )}
-            내 기준 <b className="text-slate-700 dark:text-slate-200">{Math.round(rec.effectiveTemp)}°C</b>
-          </p>
-          {offsetText && <p className="text-[11px] text-slate-400">{offsetText}</p>}
-          <LearnProgress days={learnedDays} />
-        </div>
-        <div className="flex gap-1">
-          {rec.flags.rain && <Badge>☔ 비</Badge>}
-          {rec.flags.snow && <Badge>❄️ 눈</Badge>}
-          {rec.flags.windy && <Badge>💨 바람</Badge>}
-          {rec.layering && <Badge>🧅 레이어링</Badge>}
-        </div>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-lg font-bold">오늘의 추천 코디</h2>
+        <p className="shrink-0 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+          내 기준 <b className="text-slate-700 dark:text-slate-200">{Math.round(rec.effectiveTemp)}°C</b>
+        </p>
       </div>
+      <p className="truncate text-[11px] text-slate-400 tabular-nums">
+        {[rec.baseFeels !== undefined ? `${baseAt} 체감 ${Math.round(rec.baseFeels)}°` : null, offsetText || null]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {showProgress && <LearnProgress days={learnedDays} />}
 
       <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
         {SLOTS.map(({ key, label }) => {
@@ -104,7 +103,7 @@ export function OutfitCard({
         <div className="mt-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-2.5">
           <div className="mb-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">챙길 것</div>
           <div className="flex flex-wrap gap-2">
-            {rec.extras.map((e) => (
+            {extras.map((e) => (
               <span key={e.id} className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-900 py-1.5 pl-3 pr-1.5 text-sm shadow-sm">
                 {e.emoji} {e.name}
                 {e.reason && <span className="text-xs text-slate-400">· {e.reason}</span>}
@@ -118,15 +117,31 @@ export function OutfitCard({
                 </button>
               </span>
             ))}
+            {rec.extras.length > TOP_EXTRAS && (
+              <button
+                type="button"
+                onClick={() => setAllExtras(!allExtras)}
+                className="rounded-full px-2.5 py-1.5 text-sm font-medium text-blue-600 dark:text-blue-400"
+              >
+                {allExtras ? "접기" : `+ 더보기 ${rec.extras.length - TOP_EXTRAS}`}
+              </button>
+            )}
           </div>
         </div>
       )}
 
       {rec.notes.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-          {rec.notes.map((n) => (
+          {notes.map((n) => (
             <li key={n}>• {n}</li>
           ))}
+          {rec.notes.length > 1 && (
+            <li>
+              <button type="button" onClick={() => setAllNotes(!allNotes)} className="text-blue-600 dark:text-blue-400">
+                {allNotes ? "접기" : `안내 ${rec.notes.length - 1}개 더`}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </section>
@@ -270,10 +285,6 @@ function ItemRow({
       )}
     </li>
   );
-}
-
-function Badge({ children }: { children: React.ReactNode }) {
-  return <span className="whitespace-nowrap rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-medium">{children}</span>;
 }
 
 export const LEARN_GOAL = 14;

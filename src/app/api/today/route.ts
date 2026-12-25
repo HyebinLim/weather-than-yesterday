@@ -91,6 +91,14 @@ export async function GET(req: NextRequest) {
   const kp = kstParts(now);
   const pad = (n: number) => String(n).padStart(2, "0");
   const nowCmp = compareAt("지금", `${pad(kp.hour)}:00-${pad(kp.hour)}:59`);
+  // 세부 피드백(comfort): DB 값, 0008 전이면 기기에 저장된 값(?comfort=e,i)으로 대신
+  const qComfort = req.nextUrl.searchParams.get("comfort")?.split(",").map(Number);
+  const engineProfile = {
+    ...profile,
+    comfort:
+      profile.comfort ??
+      (qComfort && qComfort.every(Number.isFinite) ? { extremities: qComfort[0], indoor_hot: qComfort[1] ?? 0 } : null),
+  };
   const engineOpts = { catalog, seed: today, picks: swapRow?.swaps ?? undefined, air };
 
   // 기준 시간 3가지: 첫 외출(기본, 출근~퇴근 전체로 코디) / 귀가 / 지금 — 탭 전환이 즉시 되도록 한 번에 계산
@@ -99,8 +107,10 @@ export async function GET(req: NextRequest) {
     { basis: "evening", label: "귀가", time: profile.evening_window.split("-")[0], primary: windows[1], recWindows: [windows[1]] },
     { basis: "now", label: "지금", time: `${pad(kp.hour)}:${pad(kp.minute)}`, primary: nowCmp, recWindows: [nowCmp] },
   ];
+  const recs = viewDefs.map((v) => recommendOutfit(v.recWindows.map((w) => w.today), engineProfile, engineOpts));
+  const dayGap = recs[0]?.gap ?? 0; // 첫 외출~귀가 체감 차 (일교차 배지는 탭과 상관없이)
   const views = Object.fromEntries(
-    viewDefs.map((v): [Basis, TodayView] => [
+    viewDefs.map((v, i): [Basis, TodayView] => [
       v.basis,
       {
         basis: v.basis,
@@ -111,8 +121,9 @@ export async function GET(req: NextRequest) {
           nowHour: kp.hour,
           timeLabel: v.time,
           air,
+          dayGap,
         }),
-        recommendation: recommendOutfit(v.recWindows.map((w) => w.today), profile, engineOpts),
+        recommendation: recs[i],
       },
     ]),
   ) as Record<Basis, TodayView>;

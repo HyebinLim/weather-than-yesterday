@@ -8,9 +8,12 @@
  * 3-1) 입은 옷으로 학습: 자주 입는 옷은 조금 먼저, 옷마다 학습된 따뜻함 보정만큼 적정 온도를 옮긴다
  * 3-2) 바깥에 있는 시간: 오래 있을수록 더 춥게(더울 땐 더 덥게), 잠깐이면 덜 춥게 본다
  * 3-3) 다양하게: 점수가 거의 같은 옷들은 날짜마다 돌아가며 추천 (같은 날엔 같은 추천)
- * 4) 예외 규칙: 비/눈 → 방수 신발·어두운 하의, 강풍 → 방풍 아우터, 기온차 8°C↑ → 레이어링
+ * 3-4) 바꾸기 학습: '바꾸기'로 고른 옷은 그날 체감(pt)을 기억해, 비슷한 체감(±3°C)인 날 먼저
+ * 3-5) 세부 피드백: 손발·목이 시린 편 → 장갑·목도리를 더 일찍, 기모 하의 ↑ / 실내가 더운 편 → 이너를 얇게
+ * 4) 예외 규칙: 비/눈(또는 강수확률 30%↑) → 방수 신발, 강풍 → 아우터 한 단계 따뜻하게(방풍),
+ *    기온차 8°C↑·대중교통 → 탈착 쉬운 겉옷 + 얇은/중간 이너
  */
-import type { ColdSensitivity, ItemStats, OuterId, OutdoorTime, Style } from "@/lib/types";
+import type { ColdSensitivity, Comfort, ItemStats, OuterId, OutdoorTime, Style } from "@/lib/types";
 import { SENSITIVITY_OFFSET } from "@/lib/types";
 import { isDusty, PM25_LABEL, type AirQuality } from "@/lib/weather/air";
 import { round1 } from "@/lib/weather/feelsLike";
@@ -29,6 +32,8 @@ export interface EngineProfile {
   item_stats?: ItemStats;
   /** 원피스·치마도 추천받기 */
   skirt_ok?: boolean;
+  /** 피드백 세부 태그로 배운 것 */
+  comfort?: Comfort | null;
 }
 
 export interface EngineOptions {
@@ -79,6 +84,21 @@ export interface OutfitRecommendation {
 }
 
 export const LAYERING_GAP = 8;
+const EXTREMITY_ITEMS = new Set(["extra_gloves", "extra_scarf", "extra_beanie"]);
+const EXTRA_PRIORITY: Record<string, number> = {
+  extra_umbrella: 0,
+  extra_folding_umbrella: 1,
+  extra_mask: 2,
+  extra_light_layer: 2,
+  extra_scarf: 3,
+  extra_gloves: 3,
+  extra_sunscreen: 3,
+  extra_ac_layer: 4,
+  extra_heat_inner: 4,
+  extra_beanie: 6,
+  extra_hot_pack: 7,
+  extra_handfan: 7,
+};
 export const MASK_ID = "extra_mask";
 export const NO_OUTER_ABOVE = 23;
 /** 이 온도(개인 체감) 이상이면 치마·원피스에 스타킹 없이 */
@@ -102,6 +122,11 @@ export const familiarBonus = (n: number) => Math.min(n, 5) * 0.3;
  */
 export const skipPenalty = (st?: { n: number; skip?: number }) =>
   Math.min(3, Math.max(0, (st?.skip ?? 0) - (st?.n ?? 0) * 0.5) * 0.8);
+
+/** '바꾸기'로 비슷한 체감(±4°C)에 고른 기록 */
+const nearPicks = (pt: number[] | undefined, temp: number) => (pt ?? []).filter((t) => Math.abs(t - temp) <= 4);
+/** 비슷한 체감에 고른 적이 있는 옷 가산점 (한 번에 0.8점, 최대 2.4점) */
+export const swapTempBonus = (pt: number[] | undefined, temp: number) => Math.min(2.4, nearPicks(pt, temp).length * 0.8);
 
 /** 날짜+옷 id 로 0 ~ 0.8 사이 고정 난수 — 비슷한 후보끼리 날마다 순서가 바뀐다 */
 export function dayJitter(seed: string | undefined, id: string): number {
@@ -146,14 +171,24 @@ export function learnedStyles(stats: ItemStats, catalog: Catalog): Style[] | nul
 export function scoreItem(item: CatalogItem, { temp, styles, penalty, stats, seed }: Omit<PickOptions, "excluded">): number {
   const st = stats?.[item.id];
   const shift = st?.shift ?? 0; // +면 '내 것은 더 얇다' → 더 따뜻한 날에 맞는 옷
-  const [min, max] = [item.range[0] + shift, item.range[1] + shift];
+  let [min, max] = [item.range[0] + shift, item.range[1] + shift];
+  // 경계 온도 학습: 비슷한 체감에 2번 이상 직접 고른 옷은 그 온도까지 '맞는 옷'으로 본다
+  const near = nearPicks(st?.pt, temp);
+  if (near.length >= 2) [min, max] = [Math.min(min, Math.min(...near) - 1), Math.max(max, Math.max(...near) + 1)];
   let score: number;
   if (temp < min) score = (min - temp) * 3; // 옷이 너무 얇다 → 추움
   else if (temp > max) score = (temp - max) * 2; // 옷이 너무 두껍다 → 더움
   else score = Math.abs(temp - (min + max) / 2) * 0.1;
 
   if (styles.length > 0 && item.styles.length > 0 && !item.styles.some((s) => styles.includes(s))) score += 4;
-  return score + (penalty?.(item) ?? 0) - familiarBonus(st?.n ?? 0) + skipPenalty(st) + dayJitter(seed, item.id);
+  return (
+    score +
+    (penalty?.(item) ?? 0) -
+    familiarBonus(st?.n ?? 0) -
+    swapTempBonus(st?.pt, temp) +
+    skipPenalty(st) +
+    dayJitter(seed, item.id)
+  );
 }
 
 /** 후보를 점수 순으로 (제외한 것 빼고) */
@@ -219,6 +254,13 @@ export function recommendOutfit(
   const wet = rain || snow;
   const windy = ws.some((w) => w.wind >= WIND_STRONG);
   const maxPop = Math.max(...ws.map((w) => w.pop));
+  // 신발은 강수확률 30%만 넘어도 젖을 걸 대비 (어그·스웨이드 대신 방수)
+  const wetShoes = wet || maxPop >= 30;
+  const extremities = Math.min(2, profile.comfort?.extremities ?? 0);
+  const indoorHot = Math.min(2, profile.comfort?.indoor_hot ?? 0);
+  // 탈착 쉬운 겉옷 + 얇은/중간 이너: 일교차가 크거나, 대중교통(실내 이동)이거나, 실내에서 더운 편
+  const transit = (profile.outdoor_time ?? "30m") === "30m";
+  const layerMode = cold < 20 && (layering || transit || indoorHot >= 1);
 
   const excluded = new Set(profile.excluded_items);
   const stats = profile.item_stats ?? {};
@@ -243,9 +285,11 @@ export function recommendOutfit(
   const pickedOuter = picked("outer", ["outer"]);
   if (cold < NO_OUTER_ABOVE || pickedOuter) {
     // 보유 아우터 등록은 없앴다: 전체에서 고르고, 자주 입은 아우터(item_stats)가 우선, 없는 건 '나 이거 없어'로 뺀다
+    // 강풍이면 같은 기온이라도 한 단계 따뜻하게(코트 → 패딩·방풍), 이너를 얇게 입는 날도 겉옷은 조금 더 따뜻하게
+    const outerTemp = cold - (windy ? 3 : 0) - (layerMode && !layering ? 1 : 0);
     const ranked = rankAll(catalog.of("outer"), {
       ...base,
-      temp: cold,
+      temp: outerTemp,
       penalty: (o) => (windy && !o.windproof ? 5 : 0),
     });
     const best = pickedOuter ?? ranked[0]?.item ?? null;
@@ -254,13 +298,14 @@ export function recommendOutfit(
       outer = toRec(pickedOuter, PICKED);
     } else if (best) {
       const reasons: string[] = [];
-      if (windy && best.windproof) reasons.push("바람을 막아줘요");
+      if (windy && best.windproof) reasons.push("바람이 강해 한 단계 따뜻하게, 바람을 막아줘요");
       if (layering) reasons.push(`${Math.round(cold)}°C 시간대 대비, 따뜻할 땐 벗기`);
       const sh = stats[best.id]?.shift ?? 0;
       if (sh >= 1) reasons.push("내 것은 조금 얇은 편이라 감안했어요");
       else if (sh <= -1) reasons.push("내 것은 꽤 따뜻한 편이라 감안했어요");
-      if (cold < best.range[0] + sh) reasons.push("가진 것 중 가장 따뜻해요 — 안에 한 겹 더");
-      else if (cold > best.range[1] + sh) reasons.push("가진 것 중 가장 가벼워요");
+      if (outerTemp < best.range[0] + sh) reasons.push("가장 따뜻한 쪽이에요 — 안에 한 겹 더");
+      else if (outerTemp > best.range[1] + sh) reasons.push("가장 가벼운 쪽이에요");
+      if (swapTempBonus(stats[best.id]?.pt, outerTemp) > 0) reasons.push("비슷한 날 직접 고른 옷");
       if (cold >= 20) reasons.push("아침저녁 걸치기용");
       outer = toRec(best, reasons.join(" · ") || undefined);
     } else {
@@ -273,11 +318,19 @@ export function recommendOutfit(
   const legChoice = bare ? null : bestOf(catalog.of("legwear"), { ...base, temp: cold });
   const legOk = bare || (!!legChoice && legChoice.score < 3);
   const wetPenalty = (i: CatalogItem) => (wet && i.avoidWhenWet ? 6 : 0);
+  // 손발·목이 시린 편: 추운 날엔 기모 하의를 먼저
+  const brushed = (i: CatalogItem) => (extremities > 0 && cold < 8 && i.name.includes("기모") ? -0.8 * extremities : 0);
 
   // ── 상의 + 하의  /  상의 + 치마  /  원피스 ──────────────────────
   // '원피스·치마도 입어요'를 켠 사람은 날짜마다 정해지는 '치마 데이'(약 45%, 아주 추운 날 25%)에 치마나 원피스
-  const topTemp = layering ? (cold + warm) / 2 : cold;
-  const topPick = bestOf(catalog.of("top"), { ...base, temp: topTemp });
+  // 레이어링·대중교통·실내가 더운 편: 이너는 실내 기준으로 얇게/중간 두께 (겉옷이 추위를 맡는다)
+  const topTemp = layering
+    ? (cold + warm) / 2
+    : layerMode && cold < NO_OUTER_ABOVE
+      ? cold + 3 + indoorHot * 1.5
+      : cold;
+  const thickTop = (i: CatalogItem) => (layerMode && cold > -8 && i.range[1] <= 9 ? 2 : 0); // 두꺼운 단일 이너는 뒤로
+  const topPick = bestOf(catalog.of("top"), { ...base, temp: topTemp, penalty: thickTop });
   const skirtPick = bestOf(
     catalog.of("bottom").filter((b) => b.needsLegwear),
     { ...base, temp: cold, penalty: wetPenalty },
@@ -291,7 +344,11 @@ export function recommendOutfit(
   let top: RecItem | null = null;
   let bottom: RecItem | null = null;
   let needsLeg = false;
-  const topReason = layering ? "겉옷을 벗어도 괜찮은 두께" : undefined;
+  const topReason = layering
+    ? "겉옷을 벗어도 괜찮은 두께"
+    : layerMode && cold < NO_OUTER_ABOVE
+      ? "실내에선 겉옷 벗고 이것만 입어도 괜찮은 두께"
+      : undefined;
   const pickedTop = picked("top", ["top", "onepiece"]);
   const pickedBottom = picked("bottom", ["bottom"]);
   // 원피스 날인지: 오늘 고른 상의/하의가 있으면 그걸 따른다
@@ -308,7 +365,7 @@ export function recommendOutfit(
         ? skirtPick.item
         : pickBest(
             catalog.of("bottom").filter((x) => !x.needsLegwear),
-            { ...base, temp: cold, penalty: wetPenalty },
+            { ...base, temp: cold, penalty: (x) => wetPenalty(x) + brushed(x) },
           ));
     if (b) {
       needsLeg = !!b.needsLegwear;
@@ -329,7 +386,7 @@ export function recommendOutfit(
   alternatives.top = altsOf(
     rankAll(
       [...catalog.of("top"), ...(skirtOk ? catalog.of("onepiece") : [])],
-      { ...base, temp: topTemp, penalty: (i) => (i.slot === "onepiece" ? wetPenalty(i) + (legOk ? 0 : 5) : 0) },
+      { ...base, temp: topTemp, penalty: (i) => (i.slot === "onepiece" ? wetPenalty(i) + (legOk ? 0 : 5) : thickTop(i)) },
     ),
     top?.id,
   );
@@ -337,7 +394,7 @@ export function recommendOutfit(
     alternatives.bottom = altsOf(
       rankAll(
         catalog.of("bottom").filter((b) => skirtOk || !b.needsLegwear),
-        { ...base, temp: cold, penalty: (b) => wetPenalty(b) + (b.needsLegwear && !legOk ? 5 : 0) },
+        { ...base, temp: cold, penalty: (b) => wetPenalty(b) + brushed(b) + (b.needsLegwear && !legOk ? 5 : 0) },
       ),
       bottom.id,
     );
@@ -349,8 +406,8 @@ export function recommendOutfit(
     ...base,
     temp: cold,
     penalty: (s) => {
-      if (wet) {
-        if (!s.waterproof) return 20; // 방수 아닌 신발은 사실상 소거
+      if (wetShoes) {
+        if (!s.waterproof) return 20; // 방수 아닌 신발(어그·스웨이드 등)은 사실상 소거
         if (snow) return s.id === "shoes_waterproof_boots" ? 0 : 2;
         return 0;
       }
@@ -364,8 +421,12 @@ export function recommendOutfit(
         shoesItem,
         pickedShoes
           ? PICKED
-          : wet && shoesItem.waterproof
-            ? (snow ? "눈길 미끄럼·젖음 방지" : "비에 젖지 않게")
+          : wetShoes && shoesItem.waterproof
+            ? snow
+              ? "눈길 미끄럼·젖음 방지"
+              : wet
+                ? "비에 젖지 않게"
+                : `강수확률 ${maxPop}% — 젖어도 괜찮게`
             : undefined,
       )
     : null;
@@ -384,10 +445,22 @@ export function recommendOutfit(
       case "maybe_rain":
         if (!willRain && maxPop >= 30) extras.push(toRec(it, `강수확률 ${maxPop}%`));
         break;
-      case "cold":
-        if (cold >= lo && cold <= hi)
-          extras.push(toRec(it, it.id === "extra_scarf" && windy ? "바람이 목으로 들어와요" : undefined));
+      case "cold": {
+        // 손발·목이 시린 편이면 장갑·목도리·비니를 더 따뜻한 날부터
+        const early = extremities > 0 && EXTREMITY_ITEMS.has(it.id) ? 3 * extremities : 0;
+        if (cold >= lo && cold <= hi + early && cold < 15)
+          extras.push(
+            toRec(
+              it,
+              it.id === "extra_scarf" && windy
+                ? "바람이 목으로 들어와요"
+                : early && cold > hi
+                  ? "손발·목이 시린 편이라 일찍"
+                  : undefined,
+            ),
+          );
         break;
+      }
       case "hot":
         if (warm >= lo && warm <= hi) extras.push(toRec(it));
         break;
@@ -403,11 +476,23 @@ export function recommendOutfit(
     extras.push({ id: MASK_ID, name: "마스크(KF80 이상)", emoji: "😷", slot: "extra", reason: `초미세먼지 ${PM25_LABEL[air!.grade]}` });
   }
 
+  // 중요한 것부터 (화면엔 위의 2~3개만 먼저 보인다)
+  const prio = (e: RecItem) => (EXTRA_PRIORITY[e.id] ?? 5) - (extremities > 0 && EXTREMITY_ITEMS.has(e.id) ? 2 : 0);
+  extras.sort((a, b) => prio(a) - prio(b));
+
   // ── 안내 문구 ───────────────────────────────────────────
   if (snow) notes.push("눈 예보 — 방수·미끄럼 방지 신발과 어두운 하의를 우선했어요.");
   else if (rain) notes.push("비 예보 — 방수 신발과 어두운 하의를 우선했어요.");
-  if (windy) notes.push("바람이 강해요 — 방풍 아우터를 우선했어요.");
+  else if (wetShoes && shoesItem?.waterproof && !pickedShoes)
+    notes.push(`강수확률 ${maxPop}% — 어그·스웨이드 대신 방수 신발로 골랐어요.`);
+  if (windy) notes.push("바람이 강해요 — 같은 기온보다 한 단계 따뜻한 방풍 아우터로 골랐어요.");
   if (layering) notes.push(`출퇴근 체감 차이 ${Math.round(gap)}°C — 입고 벗기 쉬운 레이어링을 추천해요.`);
+  else if (layerMode && outer && cold < NO_OUTER_ABOVE)
+    notes.push(
+      indoorHot >= 1
+        ? "실내에서 더운 편이라 겉옷은 따뜻하게, 이너는 얇게 골랐어요."
+        : "대중교통·실내에선 겉옷을 벗기 쉽게, 이너는 중간 두께로 골랐어요.",
+    );
   if (cold < 20 && (profile.outdoor_time === "1h" || profile.outdoor_time === "3h"))
     notes.push(`바깥에 ${profile.outdoor_time === "3h" ? "오래" : "꽤"} 계셔서 더 춥게 보고 골랐어요.`);
   if (cold < 20 && profile.outdoor_time === "10m") notes.push("밖에 잠깐만 계셔서 조금 가볍게 골랐어요.");

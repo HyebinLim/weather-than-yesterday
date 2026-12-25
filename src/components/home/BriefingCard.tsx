@@ -34,6 +34,7 @@ const isNightHour = (h: number) => h >= 18 || h < 6;
 export function BriefingCard({ narrative }: { narrative: Narrative | null }) {
   // 밤낮은 사용자 기기 시각 기준 (마운트 후 계산 — 서버 렌더와 어긋나지 않게)
   const [night, setNight] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     const update = () => setNight(isNightHour(new Date().getHours()));
     const id = setInterval(update, 60_000);
@@ -53,41 +54,57 @@ export function BriefingCard({ narrative }: { narrative: Narrative | null }) {
     );
   }
 
+  const c = n.compare;
   return (
     <section
-      className={`relative isolate overflow-hidden rounded-3xl bg-gradient-to-br ${backgroundOf(n.condition, night, n.tone)} p-5 pb-14 text-white [text-shadow:0_1px_3px_rgba(15,23,42,.28)] shadow-lg shadow-slate-900/20 transition-colors duration-700`}
+      className={`relative isolate overflow-hidden rounded-3xl bg-gradient-to-br ${backgroundOf(n.condition, night, n.tone)} p-5 pb-12 text-white [text-shadow:0_1px_3px_rgba(15,23,42,.28)] shadow-lg shadow-slate-900/20 transition-colors duration-700`}
     >
       <WeatherBackdrop condition={n.condition} night={night} tone={n.tone} />
 
-      {/* 오른쪽 위는 해·달 그림 자리라 글자를 조금 비워 둔다 (스피커는 카드 밖 칩 줄로) */}
-      <h2 className="pr-14 text-[22px] font-bold leading-snug [text-shadow:0_1px_8px_rgb(0_0_0/0.15)] [word-break:keep-all]">
-        {n.headline}
+      {/* 1층: 결론 한 줄 + 비교 숫자(체감). 오른쪽 위는 해·달 그림 자리라 비워 둔다 (스피커는 카드 밖 칩 줄) */}
+      <h2 className="pr-16 text-[22px] font-bold leading-snug [text-shadow:0_1px_8px_rgb(0_0_0/0.15)] [word-break:keep-all]">
+        {n.conclusion}
       </h2>
-      <p className="mt-3 text-[15px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgb(0_0_0/0.12)] [word-break:keep-all]">
-        {n.body}
+      <p className="mt-1.5 flex items-baseline gap-2 tabular-nums">
+        {c.yesterday !== null && (
+          <>
+            <span className="text-lg font-semibold text-white/75">{c.yesterday}°</span>
+            <span aria-hidden className="text-white/60">→</span>
+          </>
+        )}
+        <span className="text-3xl font-bold tracking-tight">{c.today}°</span>
+        <span className="text-xs text-white/75">체감{c.at ? ` · ${c.at} 기준` : ""}</span>
       </p>
 
-      <ul className="mt-4 grid grid-cols-4 gap-2" aria-label="오늘 날씨 요약">
-        {n.stats.map((st) => (
-          <li
-            key={st.key}
-            className="flex min-w-0 flex-col items-center rounded-2xl bg-white/15 px-0.5 py-2.5 text-center ring-1 ring-white/15 backdrop-blur-sm"
-          >
-            <span aria-hidden className="text-base leading-none">
-              {st.icon}
-            </span>
-            <span className="mt-1 whitespace-nowrap text-[11px] leading-tight text-white/80">{st.label}</span>
-            <span
-              className={`mt-1 whitespace-nowrap font-bold leading-none tabular-nums tracking-tight ${
-                st.value.length > 5 ? "text-[15px]" : "text-lg"
-              }`}
-            >
-              {st.value}
-            </span>
-            {st.sub && <span className="mt-1 px-0.5 text-[10px] leading-tight text-white/75 tabular-nums [word-break:keep-all]">{st.sub}</span>}
-          </li>
-        ))}
-      </ul>
+      {/* 2층: 눈에 띄는 것만 배지로 (평범하면 아무것도 없음) */}
+      {/* 설명 문단은 기본 접힘 (🔊는 전체를 읽어 줌) — 토글은 배지 줄 끝에 */}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        {n.badges.length > 0 && (
+          <ul className="contents" aria-label="오늘 특이사항">
+            {n.badges.map((b) => (
+              <li
+                key={b.key}
+                className="rounded-full bg-white/20 px-2.5 py-1 text-xs font-semibold ring-1 ring-white/20 backdrop-blur-sm"
+              >
+                <span aria-hidden>{b.icon}</span> {b.text}
+              </li>
+            ))}
+          </ul>
+        )}
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="ml-auto rounded-full bg-slate-900/20 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm"
+        >
+          {open ? "접기 ▴" : "자세히 ▾"}
+        </button>
+      </div>
+      {open && (
+        <p className="mt-1 text-[15px] leading-relaxed text-white/95 [text-shadow:0_1px_6px_rgb(0_0_0/0.12)] [word-break:keep-all]">
+          {n.body}
+        </p>
+      )}
     </section>
   );
 }

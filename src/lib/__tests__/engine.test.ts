@@ -67,6 +67,58 @@ describe("추천 엔진", () => {
     expect(wornAgain.shoes!.id).toBe(first);
   });
 
+  it("바꾸기 학습: 비슷한 체감에 롱패딩 대신 울코트를 고른 적이 쌓이면 그 구간에선 울코트", () => {
+    const p = { outdoor_time: "10m" as const };
+    expect(recommendOutfit([win(-3)], profile(p))!.outer?.id).not.toBe("wool_coat");
+    const once = recommendOutfit([win(-3)], profile({ ...p, item_stats: { wool_coat: { n: 0, shift: 0, pt: [-3] } } }))!;
+    expect(once.outer?.id).not.toBe("wool_coat"); // 한 번으론 경계를 옮기지 않는다
+    const r = recommendOutfit([win(-3)], profile({ ...p, item_stats: { wool_coat: { n: 0, shift: 0, pt: [-3, -2, -4] } } }))!;
+    expect(r.outer?.id).toBe("wool_coat");
+    expect(r.outer?.reason).toContain("비슷한 날 직접 고른 옷");
+    // 다른 체감 구간(-15°)에는 영향 없음
+    expect(recommendOutfit([win(-15)], profile({ ...p, item_stats: { wool_coat: { n: 0, shift: 0, pt: [-3, -2, -4] } } }))!.outer?.id).not.toBe("wool_coat");
+  });
+
+  it("강수확률 30%↑ → 어그 대신 방수 신발 + 안내 한 줄", () => {
+    const dry = recommendOutfit([win(-10)], profile())!;
+    const r = recommendOutfit([win(-10, { pop: 40 })], profile())!;
+    expect(BUILTIN_CATALOG.byId[r.shoes!.id].waterproof).toBe(true);
+    expect(r.shoes!.id).not.toBe("shoes_winter_boots");
+    expect(r.notes.join(" ")).toContain("어그·스웨이드 대신 방수 신발");
+    expect(dry.notes.join(" ")).not.toContain("방수 신발");
+  });
+
+  it("강풍이면 같은 기온에서 코트 대신 한 단계 따뜻한 방풍 아우터", () => {
+    const p = { outdoor_time: "10m" as const };
+    const calm = recommendOutfit([win(3)], profile(p))!;
+    const windy = recommendOutfit([win(3, { wind: 9 })], profile(p))!;
+    const o = BUILTIN_CATALOG.byId[windy.outer!.id];
+    expect(o.windproof).toBe(true);
+    expect(o.range[0]).toBeLessThan(BUILTIN_CATALOG.byId[calm.outer!.id].range[0] + 0.01);
+  });
+
+  it("대중교통이면 두꺼운 단일 이너 대신 중간 두께 이너 + 겉옷", () => {
+    const car = recommendOutfit([win(2)], profile({ outdoor_time: "10m" }))!;
+    const bus = recommendOutfit([win(2)], profile({ outdoor_time: "30m" }))!;
+    expect(BUILTIN_CATALOG.byId[bus.top!.id].range[1]).toBeGreaterThan(BUILTIN_CATALOG.byId[car.top!.id].range[1] - 0.01);
+    expect(BUILTIN_CATALOG.byId[bus.top!.id].range[1]).toBeGreaterThan(9);
+    expect(bus.outer).not.toBeNull();
+    expect(bus.notes.join(" ")).toContain("겉옷을 벗기 쉽게");
+  });
+
+  it("세부 피드백: 손발·목이 시린 편이면 장갑·목도리를 더 일찍, 실내가 더운 편이면 이너 얇게", () => {
+    const base = recommendOutfit([win(3)], profile())!;
+    expect(base.extras.map((e) => e.id)).not.toContain("extra_gloves");
+    const ext = recommendOutfit([win(3)], profile({ comfort: { extremities: 2 } }))!;
+    expect(ext.extras.map((e) => e.id)).toEqual(expect.arrayContaining(["extra_gloves", "extra_scarf"]));
+    expect(ext.extras.find((e) => e.id === "extra_gloves")?.reason).toBe("손발·목이 시린 편이라 일찍");
+    expect(ext.effectiveTemp).toBe(base.effectiveTemp); // 전체 보정은 그대로
+    const hot = recommendOutfit([win(0)], profile({ outdoor_time: "10m", comfort: { indoor_hot: 2 } }))!;
+    const plain = recommendOutfit([win(0)], profile({ outdoor_time: "10m" }))!;
+    expect(BUILTIN_CATALOG.byId[hot.top!.id].range[1]).toBeGreaterThan(BUILTIN_CATALOG.byId[plain.top!.id].range[1]);
+    expect(hot.notes.join(" ")).toContain("이너는 얇게");
+  });
+
   it("초미세먼지 나쁨 이상이면 챙길 것에 마스크, 보통이거나 뺐으면 없음", () => {
     const bad = { pm25: 50, grade: "bad" as const, sido: "서울", dataTime: null };
     const r = recommendOutfit([win(5)], profile(), { air: bad })!;
@@ -145,8 +197,9 @@ describe("추천 엔진", () => {
   });
 
   it("입은 옷 학습: 자주 입은 옷이 비슷한 후보보다 먼저", () => {
-    expect(recommendOutfit([win(-5)], profile())!.top?.id).not.toBe("top_turtleneck");
-    const r = recommendOutfit([win(-5)], profile({ item_stats: { top_turtleneck: { n: 5, shift: 0 } } }))!;
+    const car = { outdoor_time: "10m" as const };
+    expect(recommendOutfit([win(-5)], profile(car))!.top?.id).not.toBe("top_turtleneck");
+    const r = recommendOutfit([win(-5)], profile({ ...car, item_stats: { top_turtleneck: { n: 5, shift: 0 } } }))!;
     expect(r.top?.id).toBe("top_turtleneck");
   });
 

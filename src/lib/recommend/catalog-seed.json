@@ -1535,7 +1535,9 @@
 "casual",
 "sporty"
 ],
-"sort": 1190
+"sort": 1190,
+"waterproof": false,
+"avoid_when_wet": true
 },
 {
 "id": "shoes_waterproof",
